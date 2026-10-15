@@ -37,6 +37,24 @@ def test_rejects_paths_outside_project(tmp_path):
         project.read_gml("../outside.gml")
 
 
+def test_replace_gml_requires_one_match_and_preserves_file_layout(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    path = tmp_path / "objects" / "obj_player" / "Create_0.gml"
+    path.write_bytes(b"\xef\xbb\xbfspeed = 4;\r\nhealth = 10;\r\n")
+    project.replace_gml("objects/obj_player/Create_0.gml", "speed = 4;", "speed = 5;")
+    assert path.read_bytes() == b"\xef\xbb\xbfspeed = 5;\r\nhealth = 10;\r\n"
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="found 0"):
+        project.replace_gml("objects/obj_player/Create_0.gml", "missing", "other")
+    with pytest.raises(ValueError, match="found 2"):
+        project.replace_gml("objects/obj_player/Create_0.gml", "=", "changed")
+    with pytest.raises(ValueError, match="must not be empty"):
+        project.replace_gml("objects/obj_player/Create_0.gml", "", "changed")
+    with pytest.raises(ValueError, match="leaves project directory"):
+        project.replace_gml("../outside.gml", "x", "y")
+    assert path.read_bytes() == original
+
+
 def test_create_script(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     code = "function answer() { return 42; }\n"

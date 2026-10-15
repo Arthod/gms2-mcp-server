@@ -179,6 +179,27 @@ class GameMakerProject:
             raise ValueError(f"Expected an existing .gml file: {relative_path}")
         return path.read_text(encoding="utf-8-sig")
 
+    def replace_gml(self, relative_path: str, old: str, new: str) -> dict[str, str]:
+        """Replace one exact GML snippet, preserving its surrounding formatting."""
+        path = self._inside_project(relative_path)
+        if path.suffix.lower() != ".gml" or not path.is_file():
+            raise ValueError(f"Expected an existing .gml file: {relative_path}")
+        if not old:
+            raise ValueError("Old GML snippet must not be empty")
+        raw = path.read_bytes()
+        source = raw.decode("utf-8-sig")
+        count = source.count(old)
+        if count != 1:
+            raise ValueError(f"Expected one matching GML snippet; found {count}")
+        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        try:
+            temporary.write_bytes(bom + source.replace(old, new, 1).encode("utf-8"))
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {"path": relative_path}
+
     def create_script(self, name: str, code: str) -> dict[str, str]:
         """Create a script resource containing reusable GML functions."""
         name = _resource_name(name)

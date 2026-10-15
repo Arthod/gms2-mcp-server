@@ -29,6 +29,12 @@ def read_gml(project_file: str, relative_path: str) -> str:
 
 
 @server.tool()
+def replace_gml(project_file: str, relative_path: str, old: str, new: str) -> dict:
+    """Replace one exact snippet in an existing GML file without rewriting its metadata."""
+    return GameMakerProject(project_file).replace_gml(relative_path, old, new)
+
+
+@server.tool()
 def create_script(project_file: str, name: str, code: str) -> dict:
     """Create a GML script asset for reusable game functions."""
     return GameMakerProject(project_file).create_script(name, code)

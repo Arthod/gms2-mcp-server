@@ -26,6 +26,9 @@ layer in the target room.
 ambiguous matches, so small edits leave the rest of the file intact.
 `create_script` adds a reusable GML script asset, and `set_script_code` replaces
 the source of an existing script.
+For sprite-based scenes, import PNGs with `create_sprite`, put placement and
+hit-testing functions in a script, and update the room controller with
+`replace_gml`. The imported sprites keep centered origins and their PNG alpha.
 For shared GUI helpers, create a script and call its functions from an object's
 Draw GUI event using `set_object_event`. Read pointer coordinates in GUI space
 with `device_mouse_x_to_gui` and `device_mouse_y_to_gui` so hover regions match

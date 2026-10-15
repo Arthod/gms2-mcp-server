@@ -148,6 +148,23 @@ class GameMakerProject:
             raise ValueError(f"Invalid resources list in {self.file}")
         return [item for item in resources if isinstance(item, dict)]
 
+    def _resource_reference(self, name: str) -> dict[str, str] | None:
+        matches = []
+        for entry in self._resource_entries():
+            reference = entry.get("id", entry)
+            if isinstance(reference, dict) and reference.get("name") == name:
+                path = reference.get("path")
+                if not isinstance(path, str):
+                    raise ValueError(f"Resource has no path: {name}")
+                self._inside_project(path)
+                matches.append({"name": name, "path": path})
+        if len(matches) > 1:
+            raise ValueError(f"More than one resource is named {name}")
+        return matches[0] if matches else None
+
+    def _resource_exists(self, name: str) -> bool:
+        return self._resource_reference(name) is not None
+
     def list_resources(self, resource_type: str | None = None) -> list[dict[str, str]]:
         """List project resources, optionally filtered by resourceType."""
         result = []
@@ -167,12 +184,9 @@ class GameMakerProject:
 
     def get_resource(self, name: str) -> dict[str, Any]:
         """Get the .yy metadata for exactly one named resource."""
-        matches = [item for item in self.list_resources() if item["name"] == name]
-        if not matches:
+        resource = self._resource_reference(name)
+        if resource is None:
             raise ValueError(f"Resource not found: {name}")
-        if len(matches) > 1:
-            raise ValueError(f"More than one resource is named {name}")
-        resource = matches[0]
         return {"path": resource["path"], "metadata": read_yy(self._inside_project(resource["path"]))}
 
     def read_gml(self, relative_path: str) -> str:
@@ -206,7 +220,7 @@ class GameMakerProject:
     def create_script(self, name: str, code: str) -> dict[str, str]:
         """Create a script resource containing reusable GML functions."""
         name = _resource_name(name)
-        if any(item["name"] == name for item in self.list_resources()):
+        if self._resource_exists(name):
             raise ValueError(f"Resource already exists: {name}")
         directory = self.root / "scripts" / name
         if directory.exists():
@@ -238,13 +252,13 @@ class GameMakerProject:
     ) -> dict[str, str]:
         """Create an object with optional Create, Step, Draw, and Draw GUI events."""
         name = _resource_name(name)
-        if any(item["name"] == name for item in self.list_resources()):
+        if self._resource_exists(name):
             raise ValueError(f"Resource already exists: {name}")
         sprite = None
         if sprite_name is not None:
-            matches = self.list_resources("GMSprite")
-            sprite = next((item for item in matches if item["name"] == sprite_name), None)
-            if sprite is None:
+            sprite = self._resource_reference(sprite_name)
+            if (sprite is None or read_yy(self._inside_project(sprite["path"]))
+                    .get("resourceType") != "GMSprite"):
                 raise ValueError(f"Sprite not found: {sprite_name}")
         path = self.root / "objects" / name
         if path.exists():
@@ -295,7 +309,7 @@ class GameMakerProject:
     ) -> dict[str, Any]:
         """Import same-size PNG frames as a centered sprite, optionally resized."""
         name = _resource_name(name)
-        if any(item["name"] == name for item in self.list_resources()):
+        if self._resource_exists(name):
             raise ValueError(f"Resource already exists: {name}")
         if not image_paths or len(image_paths) > 32:
             raise ValueError("A sprite needs 1 to 32 PNG frames")
@@ -496,17 +510,20 @@ class GameMakerProject:
         return {"object": object_name, "event": event_name}
 
     def _typed_resource(self, name: str, kind: str) -> dict[str, str]:
-        resource = next((item for item in self.list_resources(kind) if item["name"] == name), None)
-        if resource is None:
+        resource = self._resource_reference(name)
+        if resource is None or read_yy(self._inside_project(resource["path"])).get("resourceType") != kind:
             raise ValueError(f"{kind} resource not found: {name}")
         return resource
 
     def _room(self, room_name: str) -> tuple[Path, dict[str, Any]]:
-        room = next((item for item in self.list_resources("GMRoom") if item["name"] == room_name), None)
+        room = self._resource_reference(room_name)
         if room is None:
             raise ValueError(f"Room not found: {room_name}")
         path = self._inside_project(room["path"])
-        return path, read_yy(path)
+        metadata = read_yy(path)
+        if metadata.get("resourceType") != "GMRoom":
+            raise ValueError(f"Room not found: {room_name}")
+        return path, metadata
 
     def set_room_background(self, room_name: str, sprite_name: str) -> dict[str, str]:
         """Stretch a sprite across an existing room's background layer."""
@@ -527,7 +544,7 @@ class GameMakerProject:
     ) -> dict[str, str]:
         """Create a room from another room's settings and supported layers."""
         name = _resource_name(name)
-        if any(item["name"] == name for item in self.list_resources()):
+        if self._resource_exists(name):
             raise ValueError(f"Resource already exists: {name}")
         _, template = self._room(template_room_name)
         if template.get("creationCodeFile"):
@@ -590,8 +607,9 @@ class GameMakerProject:
         layer_name: str = "Instances",
     ) -> dict[str, Any]:
         """Place an existing object on an instance layer."""
-        obj = next((item for item in self.list_resources("GMObject") if item["name"] == object_name), None)
-        if obj is None:
+        obj = self._resource_reference(object_name)
+        if (obj is None or read_yy(self._inside_project(obj["path"]))
+                .get("resourceType") != "GMObject"):
             raise ValueError(f"Object not found: {object_name}")
         path, room = self._room(room_name)
         layer = next((item for item in room.get("layers", []) if item.get("name") == layer_name

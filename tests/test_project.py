@@ -31,6 +31,35 @@ def test_lists_and_reads_resources(tmp_path):
     assert project.read_gml("objects/obj_player/Create_0.gml") == "speed = 4;\n"
 
 
+def test_named_lookup_reads_only_requested_resource(tmp_path, monkeypatch):
+    import gms2_mcp.project as project_module
+
+    project_file = make_project(tmp_path)
+    data = read_yy(project_file)
+    data["resources"].insert(0, {
+        "id": {"name": "unrelated", "path": "objects/missing/missing.yy"}
+    })
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    read_paths = []
+    original = project_module.read_yy
+
+    def tracked_read(path):
+        read_paths.append(path)
+        return original(path)
+
+    monkeypatch.setattr(project_module, "read_yy", tracked_read)
+    project = GameMakerProject(project_file)
+    assert project.get_resource("obj_player")["metadata"]["name"] == "obj_player"
+    assert read_paths == [project_file, tmp_path / "objects/obj_player/obj_player.yy"]
+    project.set_object_event("obj_player", "Draw", "draw_self();")
+    assert all("missing" not in str(path) for path in read_paths)
+
+    data["resources"].append(data["resources"][1])
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="More than one resource"):
+        project.get_resource("obj_player")
+
+
 def test_rejects_paths_outside_project(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     with pytest.raises(ValueError, match="leaves project directory"):

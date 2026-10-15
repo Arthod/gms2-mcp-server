@@ -379,21 +379,33 @@ class GameMakerProject:
         _write_yy(path, room)
         return {"room": room_name, "sprite": sprite_name}
 
-    def create_room(self, name: str, template_room_name: str) -> dict[str, str]:
-        """Create a room from an empty room's settings and layer layout."""
+    def create_room(
+        self, name: str, template_room_name: str, layout_only: bool = False,
+    ) -> dict[str, str]:
+        """Create a room from another room's settings and supported layers."""
         name = _resource_name(name)
         if any(item["name"] == name for item in self.list_resources()):
             raise ValueError(f"Resource already exists: {name}")
         _, template = self._room(template_room_name)
-        if template.get("instanceCreationOrder") or template.get("creationCodeFile"):
-            raise ValueError("Template room must have no instances or creation code")
+        if template.get("creationCodeFile"):
+            raise ValueError("Template room must have no creation code")
         if template.get("parentRoom") is not None:
             raise ValueError("Inherited rooms cannot be used as templates")
         for layer in template.get("layers", []):
             if layer.get("resourceType") not in {"GMRInstanceLayer", "GMRBackgroundLayer"}:
                 raise ValueError("Template room contains an unsupported layer type")
-            if layer.get("instances") or layer.get("spriteId"):
+            if not layout_only and (layer.get("instances") or layer.get("spriteId")):
                 raise ValueError("Template room must have empty layers")
+        if not layout_only and template.get("instanceCreationOrder"):
+            raise ValueError("Template room must have no instances")
+
+        if layout_only:
+            template["instanceCreationOrder"] = []
+            for layer in template["layers"]:
+                if layer["resourceType"] == "GMRInstanceLayer":
+                    layer["instances"] = []
+                else:
+                    layer["spriteId"] = None
 
         path = self.root / "rooms" / name
         if path.exists():
@@ -406,6 +418,18 @@ class GameMakerProject:
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         _append_yy_array(self.file, "RoomOrderNodes", {"roomId": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
+
+    def set_start_room(self, room_name: str) -> dict[str, str]:
+        """Move an existing room to the first position in the project's room order."""
+        self._room(room_name)
+        project = read_yy(self.file)
+        order = project.get("RoomOrderNodes", [])
+        matches = [node for node in order if node.get("roomId", {}).get("name") == room_name]
+        if len(matches) != 1:
+            raise ValueError(f"Room order entry not found or ambiguous: {room_name}")
+        project["RoomOrderNodes"] = matches + [node for node in order if node is not matches[0]]
+        _write_yy(self.file, project)
+        return {"room": room_name}
 
     def list_instances(self, room_name: str) -> list[dict[str, Any]]:
         """List instances on all instance layers of a room."""

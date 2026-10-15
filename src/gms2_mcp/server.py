@@ -41,9 +41,17 @@ def create_object(
 
 
 @server.tool()
-def create_room(project_file: str, name: str, template_room_name: str) -> dict:
-    """Create a room using the settings of an empty existing room."""
-    return GameMakerProject(project_file).create_room(name, template_room_name)
+def create_room(
+    project_file: str, name: str, template_room_name: str, layout_only: bool = False,
+) -> dict:
+    """Create a room from another room; optionally copy only its layout."""
+    return GameMakerProject(project_file).create_room(name, template_room_name, layout_only)
+
+
+@server.tool()
+def set_start_room(project_file: str, room_name: str) -> dict:
+    """Make an existing room the first room launched by a GameMaker project."""
+    return GameMakerProject(project_file).set_start_room(room_name)
 
 
 @server.tool()

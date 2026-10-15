@@ -165,6 +165,43 @@ def test_create_room_from_empty_template(tmp_path):
     assert read_yy(project_file)["RoomOrderNodes"][-1]["roomId"]["name"] == "Arena"
 
 
+def test_create_room_from_populated_layout_and_set_start_room(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Arena"
+    room_dir.mkdir(parents=True)
+    original = {
+        "resourceType": "GMRoom", "name": "Arena", "%Name": "Arena",
+        "creationCodeFile": "", "parentRoom": None,
+        "instanceCreationOrder": [{"name": "fighter"}],
+        "layers": [
+            {"resourceType": "GMRInstanceLayer", "name": "Instances",
+             "instances": [{"name": "fighter"}]},
+            {"resourceType": "GMRBackgroundLayer", "name": "Background",
+             "spriteId": {"name": "spr_floor"}},
+        ],
+    }
+    (room_dir / "Arena.yy").write_text(json.dumps(original), encoding="utf-8")
+    project_data = read_yy(project_file)
+    project_data["resources"].append({"id": {"name": "Arena", "path": "rooms/Arena/Arena.yy"}})
+    project_data["RoomOrderNodes"] = [
+        {"roomId": {"name": "Arena", "path": "rooms/Arena/Arena.yy"}}
+    ]
+    project_file.write_text(json.dumps(project_data), encoding="utf-8")
+
+    project = GameMakerProject(project_file)
+    with pytest.raises(ValueError, match="empty layers"):
+        project.create_room("Ludus", "Arena")
+    project.create_room("Ludus", "Arena", layout_only=True)
+    ludus = project.get_resource("Ludus")["metadata"]
+    assert ludus["instanceCreationOrder"] == []
+    assert ludus["layers"][0]["instances"] == []
+    assert ludus["layers"][1]["spriteId"] is None
+    assert read_yy(room_dir / "Arena.yy") == original
+
+    project.set_start_room("Ludus")
+    assert read_yy(project_file)["RoomOrderNodes"][0]["roomId"]["name"] == "Ludus"
+
+
 def test_create_object_preserves_project_layout(tmp_path):
     project_file = tmp_path / "demo.yyp"
     original = '{\n  "resources":[\n  ],\n  "name":"demo",\n}\n'

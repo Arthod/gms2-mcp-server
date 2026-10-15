@@ -91,6 +91,55 @@ def test_rejects_invalid_edits_without_changing_project(tmp_path):
     assert project_file.read_bytes() == original
 
 
+def test_sets_room_background(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    sprite_dir = tmp_path / "sprites" / "spr_floor"
+    room_dir.mkdir(parents=True)
+    sprite_dir.mkdir(parents=True)
+    (room_dir / "Room1.yy").write_text(json.dumps({
+        "resourceType": "GMRoom", "layers": [{
+            "resourceType": "GMRBackgroundLayer", "spriteId": None,
+            "stretch": False, "colour": 4278190080,
+        }],
+    }), encoding="utf-8")
+    (sprite_dir / "spr_floor.yy").write_text('{"resourceType":"GMSprite"}', encoding="utf-8")
+    data = read_yy(project_file)
+    data["resources"].extend([
+        {"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}},
+        {"id": {"name": "spr_floor", "path": "sprites/spr_floor/spr_floor.yy"}},
+    ])
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+
+    project = GameMakerProject(project_file)
+    project.set_room_background("Room1", "spr_floor")
+    layer = read_yy(room_dir / "Room1.yy")["layers"][0]
+    assert layer["spriteId"]["name"] == "spr_floor"
+    assert layer["stretch"] is True
+    assert layer["colour"] == 4294967295
+
+
+def test_appends_to_formatted_room_without_trailing_commas(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    room_dir.mkdir(parents=True)
+    (room_dir / "Room1.yy").write_text(json.dumps({
+        "resourceType": "GMRoom",
+        "instanceCreationOrder": [{"name": "existing"}],
+        "layers": [{"name": "Instances", "resourceType": "GMRInstanceLayer",
+                    "instances": [{"name": "existing"}]}],
+    }, indent=2), encoding="utf-8")
+    data = read_yy(project_file)
+    data["resources"].append({"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}})
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+
+    project = GameMakerProject(project_file)
+    project.place_instance("Room1", "obj_player", 10, 20)
+    room = read_yy(room_dir / "Room1.yy")
+    assert len(room["instanceCreationOrder"]) == 2
+    assert len(room["layers"][0]["instances"]) == 2
+
+
 def test_create_room_from_empty_template(tmp_path):
     project_file = make_project(tmp_path)
     room_dir = tmp_path / "rooms" / "Room1"

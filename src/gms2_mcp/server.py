@@ -47,6 +47,12 @@ def create_room(project_file: str, name: str, template_room_name: str) -> dict:
 
 
 @server.tool()
+def set_room_background(project_file: str, room_name: str, sprite_name: str) -> dict:
+    """Stretch a sprite across an existing room background layer."""
+    return GameMakerProject(project_file).set_room_background(room_name, sprite_name)
+
+
+@server.tool()
 def create_sprite(project_file: str, name: str, image_paths: list[str], fps: float = 8.0) -> dict:
     """Import PNG frames as a centered GameMaker sprite."""
     return GameMakerProject(project_file).create_sprite(name, image_paths, fps)

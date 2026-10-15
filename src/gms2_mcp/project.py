@@ -103,8 +103,12 @@ def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int
         closing_indent = source[line_start:closing]
         if closing_indent.strip():
             raise ValueError(f"Cannot append to compact {key} array in {path}")
+        prefix = source[:line_start]
+        if body.strip() and not body.rstrip().endswith(","):
+            last_item_end = opening + 1 + len(body.rstrip())
+            prefix = source[:last_item_end] + "," + source[last_item_end:line_start]
         insertion = closing_indent + "  " + encoded + "," + newline
-        updated = source[:line_start] + insertion + source[line_start:]
+        updated = prefix + insertion + source[line_start:]
     else:
         comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
         updated = source[:closing] + comma + encoded + "," + source[closing:]
@@ -317,6 +321,20 @@ class GameMakerProject:
             raise ValueError(f"Room not found: {room_name}")
         path = self._inside_project(room["path"])
         return path, read_yy(path)
+
+    def set_room_background(self, room_name: str, sprite_name: str) -> dict[str, str]:
+        """Stretch a sprite across an existing room's background layer."""
+        sprite = self._typed_resource(sprite_name, "GMSprite")
+        path, room = self._room(room_name)
+        layer = next((item for item in room.get("layers", [])
+                      if item.get("resourceType") == "GMRBackgroundLayer"), None)
+        if layer is None:
+            raise ValueError(f"Room has no background layer: {room_name}")
+        layer["spriteId"] = {"name": sprite_name, "path": sprite["path"]}
+        layer["stretch"] = True
+        layer["colour"] = 4294967295
+        _write_yy(path, room)
+        return {"room": room_name, "sprite": sprite_name}
 
     def create_room(self, name: str, template_room_name: str) -> dict[str, str]:
         """Create a room from an empty room's settings and layer layout."""

@@ -78,3 +78,28 @@ def test_rejects_invalid_edits_without_changing_project(tmp_path):
     with pytest.raises(ValueError, match="Resource names"):
         project.create_object("../bad")
     assert project_file.read_bytes() == original
+
+
+def test_create_room_from_empty_template(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    room_dir.mkdir(parents=True)
+    (room_dir / "Room1.yy").write_text(json.dumps({
+        "$GMRoom": "v1", "%Name": "Room1", "name": "Room1",
+        "resourceType": "GMRoom", "parentRoom": None,
+        "creationCodeFile": "", "instanceCreationOrder": [],
+        "layers": [{"name": "Instances", "resourceType": "GMRInstanceLayer", "instances": []}],
+        "roomSettings": {"Width": 800, "Height": 600},
+    }), encoding="utf-8")
+    project_data = read_yy(project_file)
+    project_data["resources"].append({"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}})
+    project_data["RoomOrderNodes"] = [{"roomId": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}}]
+    project_file.write_text(json.dumps(project_data), encoding="utf-8")
+
+    project = GameMakerProject(project_file)
+    created = project.create_room("Arena", "Room1")
+    assert created["path"] == "rooms/Arena/Arena.yy"
+    room = project.get_resource("Arena")["metadata"]
+    assert room["name"] == "Arena"
+    assert room["roomSettings"] == {"Width": 800, "Height": 600}
+    assert read_yy(project_file)["RoomOrderNodes"][-1]["roomId"]["name"] == "Arena"

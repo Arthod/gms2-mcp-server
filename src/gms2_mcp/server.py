@@ -38,6 +38,12 @@ def create_object(
 
 
 @server.tool()
+def create_room(project_file: str, name: str, template_room_name: str) -> dict:
+    """Create a room using the settings of an empty existing room."""
+    return GameMakerProject(project_file).create_room(name, template_room_name)
+
+
+@server.tool()
 def list_instances(project_file: str, room_name: str) -> list[dict]:
     """List instances in a GameMaker room."""
     return GameMakerProject(project_file).list_instances(room_name)

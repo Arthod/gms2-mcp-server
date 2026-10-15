@@ -179,6 +179,36 @@ class GameMakerProject:
         path = self._inside_project(room["path"])
         return path, read_yy(path)
 
+    def create_room(self, name: str, template_room_name: str) -> dict[str, str]:
+        """Create a room from an empty room's settings and layer layout."""
+        name = _resource_name(name)
+        if any(item["name"] == name for item in self.list_resources()):
+            raise ValueError(f"Resource already exists: {name}")
+        _, template = self._room(template_room_name)
+        if template.get("instanceCreationOrder") or template.get("creationCodeFile"):
+            raise ValueError("Template room must have no instances or creation code")
+        if template.get("parentRoom") is not None:
+            raise ValueError("Inherited rooms cannot be used as templates")
+        for layer in template.get("layers", []):
+            if layer.get("resourceType") not in {"GMRInstanceLayer", "GMRBackgroundLayer"}:
+                raise ValueError("Template room contains an unsupported layer type")
+            if layer.get("instances") or layer.get("spriteId"):
+                raise ValueError("Template room must have empty layers")
+
+        path = self.root / "rooms" / name
+        if path.exists():
+            raise ValueError(f"Room directory already exists: {path}")
+        template["name"] = name
+        template["%Name"] = name
+        relative_path = f"rooms/{name}/{name}.yy"
+        project_data = read_yy(self.file)
+        project_data["resources"].append({"id": {"name": name, "path": relative_path}})
+        project_data["RoomOrderNodes"].append({"roomId": {"name": name, "path": relative_path}})
+        path.mkdir(parents=True)
+        _write_yy(path / f"{name}.yy", template)
+        _write_yy(self.file, project_data)
+        return {"name": name, "path": relative_path}
+
     def list_instances(self, room_name: str) -> list[dict[str, Any]]:
         """List instances on all instance layers of a room."""
         _, room = self._room(room_name)

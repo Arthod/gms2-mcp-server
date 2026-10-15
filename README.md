@@ -20,7 +20,7 @@ absolute path to the project's `.yyp` file. Available tools are
 
 The server reads GameMaker metadata with trailing commas and rejects resource
 paths that escape the project directory. `create_object` supports optional
-Create, Step, and Draw event code. `place_instance` requires an existing instance
+Create, Step, Draw, and Draw GUI event code. `place_instance` requires an existing instance
 layer in the target room.
 `create_room` copies a room's settings and layers. Set `layout_only=true` to
 use a populated room as a template while clearing its instances and background sprite.

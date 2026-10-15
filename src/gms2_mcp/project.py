@@ -182,9 +182,9 @@ class GameMakerProject:
     def create_object(
         self, name: str, sprite_name: str | None = None,
         create_code: str | None = None, step_code: str | None = None,
-        draw_code: str | None = None,
+        draw_code: str | None = None, draw_gui_code: str | None = None,
     ) -> dict[str, str]:
-        """Create an object with optional Create, Step, and Draw events."""
+        """Create an object with optional Create, Step, Draw, and Draw GUI events."""
         name = _resource_name(name)
         if any(item["name"] == name for item in self.list_resources()):
             raise ValueError(f"Resource already exists: {name}")
@@ -198,13 +198,18 @@ class GameMakerProject:
         if path.exists():
             raise ValueError(f"Object directory already exists: {path}")
 
-        event_code = ((0, "Create", create_code), (3, "Step", step_code), (8, "Draw", draw_code))
+        event_code = (
+            (0, 0, "Create_0.gml", create_code),
+            (3, 0, "Step_0.gml", step_code),
+            (8, 0, "Draw_0.gml", draw_code),
+            (8, 64, "Draw_64.gml", draw_gui_code),
+        )
         events = []
-        for event_type, _, code in event_code:
+        for event_type, event_num, _, code in event_code:
             if code is not None:
                 events.append({
                     "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
-                    "eventNum": 0, "eventType": event_type, "isDnD": False,
+                    "eventNum": event_num, "eventType": event_type, "isDnD": False,
                     "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
                 })
         metadata = {
@@ -226,9 +231,9 @@ class GameMakerProject:
         relative_path = f"objects/{name}/{name}.yy"
         path.mkdir(parents=True)
         _write_yy(path / f"{name}.yy", metadata)
-        for _, event_name, code in event_code:
+        for _, _, filename, code in event_code:
             if code is not None:
-                (path / f"{event_name}_0.gml").write_text(code, encoding="utf-8")
+                (path / filename).write_text(code, encoding="utf-8")
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 

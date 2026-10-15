@@ -58,19 +58,25 @@ def test_create_object_and_place_instance(tmp_path):
     project_file.write_text(json.dumps(project_data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    project.create_object("obj_gladiator", create_code="health = 100;\n", draw_code="draw_self();\n")
+    project.create_object(
+        "obj_gladiator", create_code="health = 100;\n",
+        draw_code="draw_self();\n", draw_gui_code="draw_text(4, 4, \"HP\");\n",
+    )
     assert project.get_resource("obj_gladiator")["metadata"]["eventList"][0]["eventType"] == 0
     assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 100;\n"
     assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == "draw_self();\n"
+    assert project.read_gml("objects/obj_gladiator/Draw_64.gml") == 'draw_text(4, 4, "HP");\n'
+    assert any(event["eventType"] == 8 and event["eventNum"] == 64
+               for event in project.get_resource("obj_gladiator")["metadata"]["eventList"])
     project.set_object_event("obj_gladiator", "Create", "health = 80;\n")
     project.remove_object_event("obj_gladiator", "Draw")
     assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 80;\n"
     assert not (tmp_path / "objects" / "obj_gladiator" / "Draw_0.gml").exists()
-    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0]
+    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8]
 
     project.set_object_event("obj_gladiator", "Draw", "draw_self();\n")
     project.set_object_event("obj_gladiator", "Draw", "draw_text(x, y, \"HP\");\n")
-    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8]
+    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8, 8]
     assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == 'draw_text(x, y, "HP");\n'
 
     placed = project.place_instance("Room1", "obj_gladiator", 32, 48)

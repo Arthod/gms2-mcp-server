@@ -91,6 +91,18 @@ def test_rejects_invalid_edits_without_changing_project(tmp_path):
     assert project_file.read_bytes() == original
 
 
+def test_draw_gui_event_can_be_added_and_removed(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.set_object_event("obj_player", "Draw GUI", "draw_text(16, 16, \"HUD\");\n")
+    events = project.get_resource("obj_player")["metadata"]["eventList"]
+    assert any(event["eventType"] == 8 and event["eventNum"] == 64 for event in events)
+    assert project.read_gml("objects/obj_player/Draw_64.gml") == 'draw_text(16, 16, "HUD");\n'
+
+    project.remove_object_event("obj_player", "Draw GUI")
+    assert not (tmp_path / "objects" / "obj_player" / "Draw_64.gml").exists()
+    assert project.get_resource("obj_player")["metadata"]["eventList"] == []
+
+
 def test_sets_room_background(tmp_path):
     project_file = make_project(tmp_path)
     room_dir = tmp_path / "rooms" / "Room1"

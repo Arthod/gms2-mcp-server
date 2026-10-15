@@ -320,36 +320,40 @@ class GameMakerProject:
         return {"object": object_name, "sprite": sprite_name}
 
     def set_object_event(self, object_name: str, event_name: str, code: str) -> dict[str, str]:
-        """Create or replace an object's Create, Step, or Draw event."""
-        event_types = {"Create": 0, "Step": 3, "Draw": 8}
-        if event_name not in event_types:
-            raise ValueError("Supported editable events: Create, Step, Draw")
+        """Create or replace an object's Create, Step, Draw, or Draw GUI event."""
+        events = {"Create": (0, 0), "Step": (3, 0),
+                  "Draw": (8, 0), "Draw GUI": (8, 64)}
+        if event_name not in events:
+            raise ValueError("Supported editable events: Create, Step, Draw, Draw GUI")
         obj = self._typed_resource(object_name, "GMObject")
         path = self._inside_project(obj["path"])
         metadata = read_yy(path)
-        event_type = event_types[event_name]
-        if not any(event.get("eventType") == event_type and event.get("eventNum") == 0
+        event_type, event_num = events[event_name]
+        if not any(event.get("eventType") == event_type and event.get("eventNum") == event_num
                    for event in metadata.get("eventList", [])):
             metadata.setdefault("eventList", []).append({
                 "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
-                "eventNum": 0, "eventType": event_type, "isDnD": False,
+                "eventNum": event_num, "eventType": event_type, "isDnD": False,
                 "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
             })
             _write_yy(path, metadata)
-        (path.parent / f"{event_name}_0.gml").write_text(code, encoding="utf-8")
+        filename = f"Draw_{event_num}.gml" if event_type == 8 else f"{event_name}_0.gml"
+        (path.parent / filename).write_text(code, encoding="utf-8")
         return {"object": object_name, "event": event_name}
 
     def remove_object_event(self, object_name: str, event_name: str) -> dict[str, str]:
-        """Remove an object's Draw event so GameMaker draws its sprite normally."""
-        if event_name != "Draw":
-            raise ValueError("Only Draw-event removal is supported")
+        """Remove an object's Draw or Draw GUI event."""
+        if event_name not in {"Draw", "Draw GUI"}:
+            raise ValueError("Only Draw and Draw GUI removal is supported")
+        event_num = 0 if event_name == "Draw" else 64
         obj = self._typed_resource(object_name, "GMObject")
         path = self._inside_project(obj["path"])
         metadata = read_yy(path)
         metadata["eventList"] = [event for event in metadata.get("eventList", [])
-                                 if not (event.get("eventType") == 8 and event.get("eventNum") == 0)]
+                                 if not (event.get("eventType") == 8 and
+                                         event.get("eventNum") == event_num)]
         _write_yy(path, metadata)
-        (path.parent / "Draw_0.gml").unlink(missing_ok=True)
+        (path.parent / f"Draw_{event_num}.gml").unlink(missing_ok=True)
         return {"object": object_name, "event": event_name}
 
     def _typed_resource(self, name: str, kind: str) -> dict[str, str]:

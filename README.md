@@ -28,7 +28,7 @@ use a populated room as a template while clearing its instances and background s
 `create_sprite` imports same-size PNG frames with a centered origin.
 `replace_sprite_frames` updates an existing sprite while preserving references to it.
 `set_room_background` stretches a sprite across a room's background layer.
-`set_object_event` creates or replaces Create, Step, and Draw GML events.
+`set_object_event` creates or replaces Create, Step, Draw, and Draw GUI GML events.
 
 Sprite imports preserve the PNG's visual orientation. When rotating an instance
 toward a target, subtract the sprite's original facing angle from

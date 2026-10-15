@@ -82,13 +82,13 @@ def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> 
 
 @server.tool()
 def set_object_event(project_file: str, object_name: str, event_name: str, code: str) -> dict:
-    """Create or replace an object's Create, Step, or Draw GML code."""
+    """Create or replace Create, Step, Draw, or Draw GUI GML code."""
     return GameMakerProject(project_file).set_object_event(object_name, event_name, code)
 
 
 @server.tool()
 def remove_object_event(project_file: str, object_name: str, event_name: str) -> dict:
-    """Remove an object's Draw event to use normal sprite drawing."""
+    """Remove an object's Draw or Draw GUI event."""
     return GameMakerProject(project_file).remove_object_event(object_name, event_name)
 
 

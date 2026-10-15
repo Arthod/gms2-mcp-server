@@ -407,3 +407,34 @@ def test_create_sprite_resizes_import_without_changing_source(tmp_path):
 
     with pytest.raises(ValueError, match="Target dimensions"):
         project.create_sprite("spr_invalid", [str(source)], target_width=4)
+
+
+def test_import_sprite_sheet_keeps_grid_order_and_source(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "sheet.png"
+    sheet = Image.new("RGBA", (9, 5), (0, 0, 0, 0))
+    colors = [(255, 0, 0, 255), (0, 255, 0, 255),
+              (0, 0, 255, 255), (255, 255, 0, 255)]
+    for row in range(2):
+        for column in range(2):
+            x = 0 if column == 0 else 5
+            y = 0 if row == 0 else 3
+            sheet.paste(colors[row * 2 + column], (x, y, x + 4, y + 2))
+    sheet.save(source)
+
+    result = project.create_sprite_from_sheet(
+        "spr_sheet", str(source), 2, 2, target_width=2, target_height=2
+    )
+    assert (result["frames"], result["width"], result["height"]) == (4, 2, 2)
+    frames = project.get_resource("spr_sheet")["metadata"]["frames"]
+    for index, frame in enumerate(frames):
+        path = tmp_path / "sprites" / "spr_sheet" / f"{frame['name']}.png"
+        with Image.open(path) as image:
+            assert image.size == (2, 2)
+            assert image.getpixel((0, 0)) == colors[index]
+    with Image.open(source) as original:
+        assert original.size == (9, 5)
+    with pytest.raises(ValueError, match="1 to 32"):
+        project.create_sprite_from_sheet("spr_invalid", str(source), 33, 1)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 import uuid
 from io import BytesIO
 from pathlib import Path
@@ -379,6 +380,33 @@ class GameMakerProject:
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path, "width": width,
                 "height": height, "frames": len(frame_ids), "origin": "center"}
+
+    def create_sprite_from_sheet(
+        self, name: str, image_path: str, columns: int, rows: int,
+        fps: float = 8.0, target_width: int | None = None,
+        target_height: int | None = None,
+    ) -> dict[str, Any]:
+        """Import grid cells from a PNG sheet as frames, in row-major order."""
+        if (type(columns) is not int or type(rows) is not int
+                or columns < 1 or rows < 1 or columns * rows > 32):
+            raise ValueError("A sprite sheet needs 1 to 32 grid cells")
+        source = Path(image_path).expanduser().resolve()
+        width, height = png_size(source)
+        cell_width, cell_height = width // columns, height // rows
+        if cell_width < 1 or cell_height < 1:
+            raise ValueError("Sprite sheet cells must have positive dimensions")
+        with tempfile.TemporaryDirectory() as temporary, Image.open(source) as sheet:
+            frames = []
+            for row in range(rows):
+                for column in range(columns):
+                    left = round((column + 0.5) * width / columns - cell_width / 2)
+                    top = round((row + 0.5) * height / rows - cell_height / 2)
+                    frame_path = Path(temporary) / f"frame_{row}_{column}.png"
+                    sheet.crop((left, top, left + cell_width, top + cell_height)).save(frame_path)
+                    frames.append(str(frame_path))
+            return self.create_sprite(
+                name, frames, fps, target_width, target_height
+            )
 
     def replace_sprite_frames(
         self, name: str, image_paths: list[str], fps: float = 8.0,

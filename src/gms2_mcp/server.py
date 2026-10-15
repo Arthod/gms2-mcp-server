@@ -90,6 +90,18 @@ def create_sprite(
 
 
 @server.tool()
+def create_sprite_from_sheet(
+    project_file: str, name: str, image_path: str, columns: int, rows: int,
+    fps: float = 8.0, target_width: int | None = None,
+    target_height: int | None = None,
+) -> dict:
+    """Import a PNG grid as sprite frames in row-major order."""
+    return GameMakerProject(project_file).create_sprite_from_sheet(
+        name, image_path, columns, rows, fps, target_width, target_height
+    )
+
+
+@server.tool()
 def replace_sprite_frames(
     project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
 ) -> dict:

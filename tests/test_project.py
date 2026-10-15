@@ -58,9 +58,10 @@ def test_create_object_and_place_instance(tmp_path):
     project_file.write_text(json.dumps(project_data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    project.create_object("obj_gladiator", create_code="health = 100;\n")
+    project.create_object("obj_gladiator", create_code="health = 100;\n", draw_code="draw_self();\n")
     assert project.get_resource("obj_gladiator")["metadata"]["eventList"][0]["eventType"] == 0
     assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 100;\n"
+    assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == "draw_self();\n"
 
     placed = project.place_instance("Room1", "obj_gladiator", 32, 48)
     assert project.list_instances("Room1")[0]["name"] == placed["name"]
@@ -103,3 +104,16 @@ def test_create_room_from_empty_template(tmp_path):
     assert room["name"] == "Arena"
     assert room["roomSettings"] == {"Width": 800, "Height": 600}
     assert read_yy(project_file)["RoomOrderNodes"][-1]["roomId"]["name"] == "Arena"
+
+
+def test_create_object_preserves_project_layout(tmp_path):
+    project_file = tmp_path / "demo.yyp"
+    original = '{\n  "resources":[\n  ],\n  "name":"demo",\n}\n'
+    project_file.write_text(original, encoding="utf-8")
+
+    GameMakerProject(project_file).create_object("obj_player")
+
+    updated = project_file.read_text(encoding="utf-8")
+    assert updated.count("\n") == original.count("\n") + 1
+    assert '  "name":"demo",\n' in updated
+    assert read_yy(project_file)["resources"][0]["id"]["name"] == "obj_player"

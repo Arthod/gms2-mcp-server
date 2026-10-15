@@ -60,6 +60,60 @@ def _write_yy(path: Path, data: dict[str, Any]) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int = 0) -> None:
+    """Append to a GameMaker array while retaining the file's layout."""
+    raw = path.read_bytes()
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    source = raw[len(bom):].decode("utf-8")
+    matches = list(re.finditer(rf'"{re.escape(key)}"\s*:\s*\[', source))
+    if occurrence >= len(matches):
+        raise ValueError(f"Missing {key} array in {path}")
+    opening = matches[occurrence].end() - 1
+    depth = 1
+    in_string = escaped = False
+    closing = -1
+    for index in range(opening + 1, len(source)):
+        char = source[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                closing = index
+                break
+    if closing < 0:
+        raise ValueError(f"Unclosed {key} array in {path}")
+
+    encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
+    body = source[opening + 1:closing]
+    if "\n" in body:
+        newline = "\r\n" if "\r\n" in source else "\n"
+        line_start = source.rfind("\n", opening, closing) + 1
+        closing_indent = source[line_start:closing]
+        if closing_indent.strip():
+            raise ValueError(f"Cannot append to compact {key} array in {path}")
+        insertion = closing_indent + "  " + encoded + "," + newline
+        updated = source[:line_start] + insertion + source[line_start:]
+    else:
+        comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
+        updated = source[:closing] + comma + encoded + "," + source[closing:]
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    try:
+        temporary.write_bytes(bom + updated.encode("utf-8"))
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _resource_name(name: str) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise ValueError("Resource names must contain only letters, digits, and underscores")
@@ -122,8 +176,9 @@ class GameMakerProject:
     def create_object(
         self, name: str, sprite_name: str | None = None,
         create_code: str | None = None, step_code: str | None = None,
+        draw_code: str | None = None,
     ) -> dict[str, str]:
-        """Create a basic GameMaker object, optionally with Create and Step events."""
+        """Create an object with optional Create, Step, and Draw events."""
         name = _resource_name(name)
         if any(item["name"] == name for item in self.list_resources()):
             raise ValueError(f"Resource already exists: {name}")
@@ -137,8 +192,9 @@ class GameMakerProject:
         if path.exists():
             raise ValueError(f"Object directory already exists: {path}")
 
+        event_code = ((0, "Create", create_code), (3, "Step", step_code), (8, "Draw", draw_code))
         events = []
-        for event_type, code in ((0, create_code), (3, step_code)):
+        for event_type, _, code in event_code:
             if code is not None:
                 events.append({
                     "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
@@ -162,14 +218,12 @@ class GameMakerProject:
             "spriteMaskId": None, "visible": True,
         }
         relative_path = f"objects/{name}/{name}.yy"
-        project_data = read_yy(self.file)
-        project_data["resources"].append({"id": {"name": name, "path": relative_path}})
         path.mkdir(parents=True)
         _write_yy(path / f"{name}.yy", metadata)
-        for event_type, code in ((0, create_code), (3, step_code)):
+        for _, event_name, code in event_code:
             if code is not None:
-                (path / f"{('Create', 'Step')[event_type == 3]}_0.gml").write_text(code, encoding="utf-8")
-        _write_yy(self.file, project_data)
+                (path / f"{event_name}_0.gml").write_text(code, encoding="utf-8")
+        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 
     def _room(self, room_name: str) -> tuple[Path, dict[str, Any]]:
@@ -201,12 +255,10 @@ class GameMakerProject:
         template["name"] = name
         template["%Name"] = name
         relative_path = f"rooms/{name}/{name}.yy"
-        project_data = read_yy(self.file)
-        project_data["resources"].append({"id": {"name": name, "path": relative_path}})
-        project_data["RoomOrderNodes"].append({"roomId": {"name": name, "path": relative_path}})
         path.mkdir(parents=True)
         _write_yy(path / f"{name}.yy", template)
-        _write_yy(self.file, project_data)
+        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
+        _append_yy_array(self.file, "RoomOrderNodes", {"roomId": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 
     def list_instances(self, room_name: str) -> list[dict[str, Any]]:
@@ -245,9 +297,14 @@ class GameMakerProject:
             "resourceVersion": "2.0", "rotation": 0.0,
             "scaleX": 1.0, "scaleY": 1.0, "x": x, "y": y,
         }
-        layer["instances"].append(instance)
-        room["instanceCreationOrder"].append({"name": name, "path": str(path.relative_to(self.root)).replace("\\", "/")})
-        _write_yy(path, room)
+        layer_index = sum(
+            item.get("resourceType") == "GMRInstanceLayer"
+            for item in room["layers"][:room["layers"].index(layer)]
+        )
+        _append_yy_array(path, "instances", instance, layer_index)
+        _append_yy_array(path, "instanceCreationOrder", {
+            "name": name, "path": str(path.relative_to(self.root)).replace("\\", "/")
+        })
         return {"name": name, "object": object_name, "room": room_name, "layer": layer_name, "x": x, "y": y}
 
     def move_instance(self, room_name: str, instance_name: str, x: float, y: float) -> dict[str, Any]:

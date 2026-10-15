@@ -32,9 +32,12 @@ def read_gml(project_file: str, relative_path: str) -> str:
 def create_object(
     project_file: str, name: str, sprite_name: str | None = None,
     create_code: str | None = None, step_code: str | None = None,
+    draw_code: str | None = None,
 ) -> dict:
-    """Create an object with optional sprite, Create code, and Step code."""
-    return GameMakerProject(project_file).create_object(name, sprite_name, create_code, step_code)
+    """Create an object with optional sprite and Create, Step, or Draw code."""
+    return GameMakerProject(project_file).create_object(
+        name, sprite_name, create_code, step_code, draw_code
+    )
 
 
 @server.tool()

@@ -28,6 +28,38 @@ def read_gml(project_file: str, relative_path: str) -> str:
     return GameMakerProject(project_file).read_gml(relative_path)
 
 
+@server.tool()
+def create_object(
+    project_file: str, name: str, sprite_name: str | None = None,
+    create_code: str | None = None, step_code: str | None = None,
+) -> dict:
+    """Create an object with optional sprite, Create code, and Step code."""
+    return GameMakerProject(project_file).create_object(name, sprite_name, create_code, step_code)
+
+
+@server.tool()
+def list_instances(project_file: str, room_name: str) -> list[dict]:
+    """List instances in a GameMaker room."""
+    return GameMakerProject(project_file).list_instances(room_name)
+
+
+@server.tool()
+def place_instance(
+    project_file: str, room_name: str, object_name: str,
+    x: float, y: float, layer_name: str = "Instances",
+) -> dict:
+    """Place an object instance in a room."""
+    return GameMakerProject(project_file).place_instance(room_name, object_name, x, y, layer_name)
+
+
+@server.tool()
+def move_instance(
+    project_file: str, room_name: str, instance_name: str, x: float, y: float,
+) -> dict:
+    """Move an existing room instance."""
+    return GameMakerProject(project_file).move_instance(room_name, instance_name, x, y)
+
+
 def main() -> None:
     server.run()
 

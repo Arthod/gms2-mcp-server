@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +48,22 @@ def read_yy(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError(f"Expected a JSON object at {path}")
     return data
+
+
+def _write_yy(path: Path, data: dict[str, Any]) -> None:
+    """Replace one metadata file only after the new content is fully written."""
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    try:
+        temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _resource_name(name: str) -> str:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        raise ValueError("Resource names must contain only letters, digits, and underscores")
+    return name
 
 
 class GameMakerProject:
@@ -100,3 +118,115 @@ class GameMakerProject:
         if path.suffix.lower() != ".gml" or not path.is_file():
             raise ValueError(f"Expected an existing .gml file: {relative_path}")
         return path.read_text(encoding="utf-8-sig")
+
+    def create_object(
+        self, name: str, sprite_name: str | None = None,
+        create_code: str | None = None, step_code: str | None = None,
+    ) -> dict[str, str]:
+        """Create a basic GameMaker object, optionally with Create and Step events."""
+        name = _resource_name(name)
+        if any(item["name"] == name for item in self.list_resources()):
+            raise ValueError(f"Resource already exists: {name}")
+        sprite = None
+        if sprite_name is not None:
+            matches = self.list_resources("GMSprite")
+            sprite = next((item for item in matches if item["name"] == sprite_name), None)
+            if sprite is None:
+                raise ValueError(f"Sprite not found: {sprite_name}")
+        path = self.root / "objects" / name
+        if path.exists():
+            raise ValueError(f"Object directory already exists: {path}")
+
+        events = []
+        for event_type, code in ((0, create_code), (3, step_code)):
+            if code is not None:
+                events.append({
+                    "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
+                    "eventNum": 0, "eventType": event_type, "isDnD": False,
+                    "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
+                })
+        metadata = {
+            "$GMObject": "", "%Name": name, "eventList": events, "managed": True,
+            "name": name, "overriddenProperties": [],
+            "parent": {"name": "Objects", "path": "folders/Objects.yy"},
+            "parentObjectId": None, "persistent": False,
+            "physicsAngularDamping": 0.1, "physicsDensity": 0.5,
+            "physicsFriction": 0.2, "physicsGroup": 1,
+            "physicsKinematic": False, "physicsLinearDamping": 0.1,
+            "physicsObject": False, "physicsRestitution": 0.1,
+            "physicsSensor": False, "physicsShape": 1,
+            "physicsShapePoints": [], "physicsStartAwake": True,
+            "properties": [], "resourceType": "GMObject", "resourceVersion": "2.0",
+            "solid": False,
+            "spriteId": None if sprite is None else {"name": sprite_name, "path": sprite["path"]},
+            "spriteMaskId": None, "visible": True,
+        }
+        relative_path = f"objects/{name}/{name}.yy"
+        project_data = read_yy(self.file)
+        project_data["resources"].append({"id": {"name": name, "path": relative_path}})
+        path.mkdir(parents=True)
+        _write_yy(path / f"{name}.yy", metadata)
+        for event_type, code in ((0, create_code), (3, step_code)):
+            if code is not None:
+                (path / f"{('Create', 'Step')[event_type == 3]}_0.gml").write_text(code, encoding="utf-8")
+        _write_yy(self.file, project_data)
+        return {"name": name, "path": relative_path}
+
+    def _room(self, room_name: str) -> tuple[Path, dict[str, Any]]:
+        room = next((item for item in self.list_resources("GMRoom") if item["name"] == room_name), None)
+        if room is None:
+            raise ValueError(f"Room not found: {room_name}")
+        path = self._inside_project(room["path"])
+        return path, read_yy(path)
+
+    def list_instances(self, room_name: str) -> list[dict[str, Any]]:
+        """List instances on all instance layers of a room."""
+        _, room = self._room(room_name)
+        return [
+            {"name": instance["name"], "object": instance["objectId"]["name"],
+             "x": instance["x"], "y": instance["y"], "layer": layer["name"]}
+            for layer in room.get("layers", [])
+            if layer.get("resourceType") == "GMRInstanceLayer"
+            for instance in layer.get("instances", [])
+        ]
+
+    def place_instance(
+        self, room_name: str, object_name: str, x: float, y: float,
+        layer_name: str = "Instances",
+    ) -> dict[str, Any]:
+        """Place an existing object on an instance layer."""
+        obj = next((item for item in self.list_resources("GMObject") if item["name"] == object_name), None)
+        if obj is None:
+            raise ValueError(f"Object not found: {object_name}")
+        path, room = self._room(room_name)
+        layer = next((item for item in room.get("layers", []) if item.get("name") == layer_name
+                      and item.get("resourceType") == "GMRInstanceLayer"), None)
+        if layer is None:
+            raise ValueError(f"Instance layer not found: {layer_name}")
+        name = f"inst_{uuid.uuid4().hex[:8].upper()}"
+        instance = {
+            "$GMRInstance": "v2", "%Name": name, "colour": 4294967295,
+            "frozen": False, "hasCreationCode": False, "ignore": False,
+            "imageIndex": 0, "imageSpeed": 1.0, "inheritCode": False,
+            "inheritedItemId": None, "inheritItemSettings": False,
+            "isDnd": False, "name": name,
+            "objectId": {"name": object_name, "path": obj["path"]},
+            "properties": [], "resourceType": "GMRInstance",
+            "resourceVersion": "2.0", "rotation": 0.0,
+            "scaleX": 1.0, "scaleY": 1.0, "x": x, "y": y,
+        }
+        layer["instances"].append(instance)
+        room["instanceCreationOrder"].append({"name": name, "path": str(path.relative_to(self.root)).replace("\\", "/")})
+        _write_yy(path, room)
+        return {"name": name, "object": object_name, "room": room_name, "layer": layer_name, "x": x, "y": y}
+
+    def move_instance(self, room_name: str, instance_name: str, x: float, y: float) -> dict[str, Any]:
+        """Move a room instance to new coordinates."""
+        path, room = self._room(room_name)
+        for layer in room.get("layers", []):
+            for instance in layer.get("instances", []):
+                if instance.get("name") == instance_name:
+                    instance["x"], instance["y"] = x, y
+                    _write_yy(path, room)
+                    return {"name": instance_name, "room": room_name, "x": x, "y": y}
+        raise ValueError(f"Instance not found in {room_name}: {instance_name}")

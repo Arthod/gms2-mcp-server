@@ -42,3 +42,39 @@ def test_rejects_invalid_metadata(tmp_path):
     path.write_text(json.dumps([1, 2]), encoding="utf-8")
     with pytest.raises(ValueError, match="Expected a JSON object"):
         read_yy(path)
+
+
+def test_create_object_and_place_instance(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    room_dir.mkdir(parents=True)
+    (room_dir / "Room1.yy").write_text(json.dumps({
+        "resourceType": "GMRoom",
+        "layers": [{"name": "Instances", "resourceType": "GMRInstanceLayer", "instances": []}],
+        "instanceCreationOrder": [],
+    }), encoding="utf-8")
+    project_data = read_yy(project_file)
+    project_data["resources"].append({"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}})
+    project_file.write_text(json.dumps(project_data), encoding="utf-8")
+
+    project = GameMakerProject(project_file)
+    project.create_object("obj_gladiator", create_code="health = 100;\n")
+    assert project.get_resource("obj_gladiator")["metadata"]["eventList"][0]["eventType"] == 0
+    assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 100;\n"
+
+    placed = project.place_instance("Room1", "obj_gladiator", 32, 48)
+    assert project.list_instances("Room1")[0]["name"] == placed["name"]
+    project.move_instance("Room1", placed["name"], 64, 96)
+    assert project.list_instances("Room1")[0]["x"] == 64
+    assert read_yy(room_dir / "Room1.yy")["instanceCreationOrder"][0]["name"] == placed["name"]
+
+
+def test_rejects_invalid_edits_without_changing_project(tmp_path):
+    project_file = make_project(tmp_path)
+    original = project_file.read_bytes()
+    project = GameMakerProject(project_file)
+    with pytest.raises(ValueError, match="Sprite not found"):
+        project.create_object("obj_new", sprite_name="spr_missing")
+    with pytest.raises(ValueError, match="Resource names"):
+        project.create_object("../bad")
+    assert project_file.read_bytes() == original

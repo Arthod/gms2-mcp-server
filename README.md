@@ -27,3 +27,7 @@ layer in the target room.
 `replace_sprite_frames` updates an existing sprite while preserving references to it.
 `set_room_background` stretches a sprite across a room's background layer.
 `set_object_event` creates or replaces Create, Step, and Draw GML events.
+
+Sprite imports preserve the PNG's visual orientation. When rotating an instance
+toward a target, subtract the sprite's original facing angle from
+`point_direction(...)`: GameMaker uses 0 for right, 90 for up, and 270 for down.

@@ -289,8 +289,11 @@ class GameMakerProject:
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 
-    def create_sprite(self, name: str, image_paths: list[str], fps: float = 8.0) -> dict[str, Any]:
-        """Import same-size PNG frames as a centered sprite."""
+    def create_sprite(
+        self, name: str, image_paths: list[str], fps: float = 8.0,
+        target_width: int | None = None, target_height: int | None = None,
+    ) -> dict[str, Any]:
+        """Import same-size PNG frames as a centered sprite, optionally resized."""
         name = _resource_name(name)
         if any(item["name"] == name for item in self.list_resources()):
             raise ValueError(f"Resource already exists: {name}")
@@ -303,6 +306,12 @@ class GameMakerProject:
         if len(set(dimensions)) != 1:
             raise ValueError("All sprite frames must have the same dimensions")
         width, height = dimensions[0]
+        if target_width is not None or target_height is not None:
+            if (type(target_width) is not int or type(target_height) is not int
+                    or not (1 <= target_width <= 4096)
+                    or not (1 <= target_height <= 4096)):
+                raise ValueError("Target dimensions must be integers from 1 to 4096")
+            width, height = target_width, target_height
         directory = self.root / "sprites" / name
         if directory.exists():
             raise ValueError(f"Sprite directory already exists: {directory}")
@@ -312,7 +321,15 @@ class GameMakerProject:
         layer_id = metadata["layers"][0]["name"]
         directory.mkdir(parents=True)
         for source, frame_id in zip(sources, frame_ids):
-            image = source.read_bytes()
+            if (target_width, target_height) == (None, None):
+                image = source.read_bytes()
+            else:
+                with Image.open(source) as original:
+                    output = BytesIO()
+                    original.resize((width, height), Image.Resampling.NEAREST).save(
+                        output, format="PNG"
+                    )
+                    image = output.getvalue()
             (directory / f"{frame_id}.png").write_bytes(image)
             layer_path = directory / "layers" / frame_id
             layer_path.mkdir(parents=True)

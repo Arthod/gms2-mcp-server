@@ -332,3 +332,33 @@ def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
     with pytest.raises(ValueError, match="dimensions"):
         project.resize_sprite("spr_small", 0, 4)
     assert project.get_resource("spr_small")["metadata"]["width"] == 4
+
+
+def test_create_sprite_resizes_import_without_changing_source(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "large.png"
+    image = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+    image.putpixel((1, 1), (255, 0, 0, 255))
+    image.save(source)
+
+    result = project.create_sprite(
+        "spr_native", [str(source)], target_width=4, target_height=4
+    )
+    assert (result["width"], result["height"]) == (4, 4)
+    sprite = project.get_resource("spr_native")["metadata"]
+    frame = sprite["frames"][0]["name"]
+    layer = sprite["layers"][0]["name"]
+    frame_path = tmp_path / "sprites" / "spr_native" / f"{frame}.png"
+    layer_path = tmp_path / "sprites" / "spr_native" / "layers" / frame / f"{layer}.png"
+    with Image.open(frame_path) as imported:
+        assert imported.size == (4, 4)
+        assert imported.getpixel((0, 0)) == (255, 0, 0, 255)
+        assert imported.getpixel((1, 1))[3] == 0
+    assert frame_path.read_bytes() == layer_path.read_bytes()
+    with Image.open(source) as original:
+        assert original.size == (8, 8)
+
+    with pytest.raises(ValueError, match="Target dimensions"):
+        project.create_sprite("spr_invalid", [str(source)], target_width=4)

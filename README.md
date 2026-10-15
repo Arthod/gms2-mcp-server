@@ -38,7 +38,9 @@ drawn controls.
 `create_room` copies a room's settings and layers. Set `layout_only=true` to
 use a populated room as a template while clearing its instances and background sprite.
 `set_start_room` moves an existing room to the front of the room order.
-`create_sprite` imports same-size PNG frames with a centered origin.
+`create_sprite` imports same-size PNG frames with a centered origin. Optional
+`target_width` and `target_height` resize the imported frames with nearest-neighbor
+sampling while leaving the source PNGs unchanged.
 `resize_sprite` changes an existing sprite's actual PNG and metadata dimensions
 with nearest-neighbor sampling, preserving frame IDs, layers, and alpha.
 `replace_sprite_frames` updates an existing sprite while preserving references to it.

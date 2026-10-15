@@ -7,7 +7,7 @@ import re
 import uuid
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from PIL import Image
 
@@ -200,17 +200,15 @@ class GameMakerProject:
             raise ValueError(f"Resource path leaves project directory: {relative_path}")
         return path
 
-    def _resource_references(self) -> list[dict[str, Any]]:
+    def _resource_references(self) -> Iterator[dict[str, Any]]:
         resources = read_yy(self.file).get("resources", [])
         if not isinstance(resources, list):
             raise ValueError(f"Invalid resources list in {self.file}")
-        references = []
         for entry in resources:
             if isinstance(entry, dict):
                 reference = entry.get("id", entry)
                 if isinstance(reference, dict):
-                    references.append(reference)
-        return references
+                    yield reference
 
     def _resource_reference(self, name: str) -> dict[str, str] | None:
         matches = []

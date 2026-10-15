@@ -29,6 +29,18 @@ def read_gml(project_file: str, relative_path: str) -> str:
 
 
 @server.tool()
+def create_script(project_file: str, name: str, code: str) -> dict:
+    """Create a GML script asset for reusable game functions."""
+    return GameMakerProject(project_file).create_script(name, code)
+
+
+@server.tool()
+def set_script_code(project_file: str, name: str, code: str) -> dict:
+    """Replace reusable GML code in an existing script asset."""
+    return GameMakerProject(project_file).set_script_code(name, code)
+
+
+@server.tool()
 def create_object(
     project_file: str, name: str, sprite_name: str | None = None,
     create_code: str | None = None, step_code: str | None = None,

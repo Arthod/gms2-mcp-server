@@ -179,6 +179,34 @@ class GameMakerProject:
             raise ValueError(f"Expected an existing .gml file: {relative_path}")
         return path.read_text(encoding="utf-8-sig")
 
+    def create_script(self, name: str, code: str) -> dict[str, str]:
+        """Create a script resource containing reusable GML functions."""
+        name = _resource_name(name)
+        if any(item["name"] == name for item in self.list_resources()):
+            raise ValueError(f"Resource already exists: {name}")
+        directory = self.root / "scripts" / name
+        if directory.exists():
+            raise ValueError(f"Script directory already exists: {directory}")
+        metadata = {
+            "$GMScript": "v1", "%Name": name, "isCompatibility": False,
+            "isDnD": False, "name": name,
+            "parent": {"name": "Scripts", "path": "folders/Scripts.yy"},
+            "resourceType": "GMScript", "resourceVersion": "2.0",
+        }
+        relative_path = f"scripts/{name}/{name}.yy"
+        directory.mkdir(parents=True)
+        _write_yy(directory / f"{name}.yy", metadata)
+        (directory / f"{name}.gml").write_text(code, encoding="utf-8")
+        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
+        return {"name": name, "path": relative_path}
+
+    def set_script_code(self, name: str, code: str) -> dict[str, str]:
+        """Replace the GML source of an existing script resource."""
+        script = self._typed_resource(name, "GMScript")
+        source = self._inside_project(script["path"]).with_suffix(".gml")
+        source.write_text(code, encoding="utf-8")
+        return {"name": name, "path": str(source.relative_to(self.root)).replace("\\", "/")}
+
     def create_object(
         self, name: str, sprite_name: str | None = None,
         create_code: str | None = None, step_code: str | None = None,

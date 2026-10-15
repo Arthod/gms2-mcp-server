@@ -37,6 +37,19 @@ def test_rejects_paths_outside_project(tmp_path):
         project.read_gml("../outside.gml")
 
 
+def test_create_script(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    code = "function answer() { return 42; }\n"
+    result = project.create_script("scr_example", code)
+    assert result["path"] == "scripts/scr_example/scr_example.yy"
+    assert project.get_resource("scr_example")["metadata"]["resourceType"] == "GMScript"
+    assert project.read_gml("scripts/scr_example/scr_example.gml") == code
+    project.set_script_code("scr_example", "function answer() { return 43; }\n")
+    assert project.read_gml("scripts/scr_example/scr_example.gml") == "function answer() { return 43; }\n"
+    with pytest.raises(ValueError, match="already exists"):
+        project.create_script("scr_example", code)
+
+
 def test_rejects_invalid_metadata(tmp_path):
     path = tmp_path / "invalid.yy"
     path.write_text(json.dumps([1, 2]), encoding="utf-8")

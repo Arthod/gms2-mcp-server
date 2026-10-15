@@ -13,7 +13,7 @@ python -m pip install -e .
 
 Configure an MCP client to launch `gms2-mcp` over stdio. Each tool takes an
 absolute path to the project's `.yyp` file. Available tools are
-`list_resources`, `get_resource`, `read_gml`, `create_object`,
+`list_resources`, `get_resource`, `read_gml`, `create_script`, `set_script_code`, `create_object`,
 `create_room`, `set_start_room`, `set_room_background`, `create_sprite`, `replace_sprite_frames`,
 `set_object_sprite`, `set_object_event`,
 `remove_object_event`, `list_instances`, `place_instance`, and `move_instance`.
@@ -22,6 +22,8 @@ The server reads GameMaker metadata with trailing commas and rejects resource
 paths that escape the project directory. `create_object` supports optional
 Create, Step, Draw, and Draw GUI event code. `place_instance` requires an existing instance
 layer in the target room.
+`create_script` adds a reusable GML script asset, and `set_script_code` replaces
+the source of an existing script.
 `create_room` copies a room's settings and layers. Set `layout_only=true` to
 use a populated room as a template while clearing its instances and background sprite.
 `set_start_room` moves an existing room to the front of the room order.

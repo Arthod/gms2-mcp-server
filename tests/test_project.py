@@ -438,3 +438,59 @@ def test_import_sprite_sheet_keeps_grid_order_and_source(tmp_path):
         assert original.size == (9, 5)
     with pytest.raises(ValueError, match="1 to 32"):
         project.create_sprite_from_sheet("spr_invalid", str(source), 33, 1)
+
+
+def test_create_sprite_trims_shared_transparent_padding(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    sources = []
+    for index, x in enumerate((2, 4)):
+        source = tmp_path / f"frame_{index}.png"
+        image = Image.new("RGBA", (8, 6), (0, 0, 0, 0))
+        image.putpixel((x, 3), (255, 0, 0, 255))
+        image.save(source)
+        sources.append(str(source))
+
+    result = project.create_sprite("spr_trimmed", sources, trim_transparent=True)
+    assert (result["width"], result["height"]) == (3, 1)
+    frames = project.get_resource("spr_trimmed")["metadata"]["frames"]
+    for index, frame in enumerate(frames):
+        path = tmp_path / "sprites" / "spr_trimmed" / f"{frame['name']}.png"
+        with Image.open(path) as image:
+            assert image.size == (3, 1)
+            assert image.getpixel((index * 2, 0)) == (255, 0, 0, 255)
+    with Image.open(sources[0]) as original:
+        assert original.size == (8, 6)
+
+    blank = tmp_path / "blank.png"
+    Image.new("RGBA", (4, 4)).save(blank)
+    with pytest.raises(ValueError, match="no visible pixels"):
+        project.create_sprite("spr_blank", [str(blank)], trim_transparent=True)
+
+
+def test_replace_sprite_trims_and_resizes_without_losing_reference(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "source.png"
+    Image.new("RGBA", (8, 8), (255, 0, 0, 255)).save(source)
+    project.create_sprite("spr_flag", [str(source)])
+    project.set_object_sprite("obj_player", "spr_flag")
+
+    replacement = tmp_path / "replacement.png"
+    image = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+    image.paste((0, 0, 255, 255), (2, 1, 6, 7))
+    image.save(replacement)
+    result = project.replace_sprite_frames(
+        "spr_flag", [str(replacement)], trim_transparent=True,
+        target_width=2, target_height=3
+    )
+    assert (result["width"], result["height"]) == (2, 3)
+    sprite = project.get_resource("spr_flag")["metadata"]
+    frame = sprite["frames"][0]["name"]
+    path = tmp_path / "sprites" / "spr_flag" / f"{frame}.png"
+    with Image.open(path) as imported:
+        assert imported.size == (2, 3)
+        assert imported.getpixel((0, 0)) == (0, 0, 255, 255)
+    assert project.get_resource("obj_player")["metadata"]["spriteId"]["name"] == "spr_flag"

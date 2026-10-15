@@ -171,21 +171,64 @@ def _sprite_inputs(image_paths: list[str], fps: float) -> tuple[list[Path], int,
 def _write_sprite_frames(
     directory: Path, sources: list[Path], frame_ids: list[str], layer_id: str,
     target_size: tuple[int, int] | None = None,
+    crop_bounds: tuple[int, int, int, int] | None = None,
 ) -> None:
     for source, frame_id in zip(sources, frame_ids):
-        if target_size is None:
+        if target_size is None and crop_bounds is None:
             content = source.read_bytes()
         else:
             with Image.open(source) as original:
                 output = BytesIO()
-                original.resize(target_size, Image.Resampling.NEAREST).save(
-                    output, format="PNG"
-                )
+                image = original.crop(crop_bounds) if crop_bounds else original
+                if target_size is not None:
+                    image = image.resize(target_size, Image.Resampling.NEAREST)
+                image.save(output, format="PNG")
                 content = output.getvalue()
         (directory / f"{frame_id}.png").write_bytes(content)
         layer_path = directory / "layers" / frame_id
         layer_path.mkdir(parents=True)
         (layer_path / f"{layer_id}.png").write_bytes(content)
+
+
+def _sprite_alpha_bounds(sources: list[Path]) -> tuple[int, int, int, int]:
+    """Find one shared opaque-content rectangle for every frame."""
+    bounds = None
+    for source in sources:
+        with Image.open(source) as image:
+            frame_bounds = image.convert("RGBA").getchannel("A").getbbox()
+        if frame_bounds is None:
+            continue
+        if bounds is None:
+            bounds = frame_bounds
+        else:
+            bounds = (
+                min(bounds[0], frame_bounds[0]),
+                min(bounds[1], frame_bounds[1]),
+                max(bounds[2], frame_bounds[2]),
+                max(bounds[3], frame_bounds[3]),
+            )
+    if bounds is None:
+        raise ValueError("Sprite frames contain no visible pixels")
+    return bounds
+
+
+def _sprite_import_dimensions(
+    sources: list[Path], width: int, height: int, trim_transparent: bool,
+    target_width: int | None, target_height: int | None,
+) -> tuple[int, int, tuple[int, int] | None, tuple[int, int, int, int] | None]:
+    crop_bounds = _sprite_alpha_bounds(sources) if trim_transparent else None
+    if crop_bounds is not None:
+        width = crop_bounds[2] - crop_bounds[0]
+        height = crop_bounds[3] - crop_bounds[1]
+    target_size = None
+    if target_width is not None or target_height is not None:
+        if (type(target_width) is not int or type(target_height) is not int
+                or not (1 <= target_width <= 4096)
+                or not (1 <= target_height <= 4096)):
+            raise ValueError("Target dimensions must be integers from 1 to 4096")
+        width, height = target_width, target_height
+        target_size = (width, height)
+    return width, height, target_size, crop_bounds
 
 
 class GameMakerProject:
@@ -352,20 +395,16 @@ class GameMakerProject:
     def create_sprite(
         self, name: str, image_paths: list[str], fps: float = 8.0,
         target_width: int | None = None, target_height: int | None = None,
+        trim_transparent: bool = False,
     ) -> dict[str, Any]:
-        """Import same-size PNG frames as a centered sprite, optionally resized."""
+        """Import same-size PNG frames as a centered sprite."""
         name = _resource_name(name)
         if self._resource_exists(name):
             raise ValueError(f"Resource already exists: {name}")
         sources, width, height = _sprite_inputs(image_paths, fps)
-        target_size = None
-        if target_width is not None or target_height is not None:
-            if (type(target_width) is not int or type(target_height) is not int
-                    or not (1 <= target_width <= 4096)
-                    or not (1 <= target_height <= 4096)):
-                raise ValueError("Target dimensions must be integers from 1 to 4096")
-            width, height = target_width, target_height
-            target_size = (width, height)
+        width, height, target_size, crop_bounds = _sprite_import_dimensions(
+            sources, width, height, trim_transparent, target_width, target_height
+        )
         directory = self.root / "sprites" / name
         if directory.exists():
             raise ValueError(f"Sprite directory already exists: {directory}")
@@ -374,7 +413,9 @@ class GameMakerProject:
         metadata = sprite_metadata(name, width, height, frame_ids, fps)
         layer_id = metadata["layers"][0]["name"]
         directory.mkdir(parents=True)
-        _write_sprite_frames(directory, sources, frame_ids, layer_id, target_size)
+        _write_sprite_frames(
+            directory, sources, frame_ids, layer_id, target_size, crop_bounds
+        )
         relative_path = f"sprites/{name}/{name}.yy"
         _write_yy(directory / f"{name}.yy", metadata)
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
@@ -385,6 +426,7 @@ class GameMakerProject:
         self, name: str, image_path: str, columns: int, rows: int,
         fps: float = 8.0, target_width: int | None = None,
         target_height: int | None = None,
+        trim_transparent: bool = False,
     ) -> dict[str, Any]:
         """Import grid cells from a PNG sheet as frames, in row-major order."""
         if (type(columns) is not int or type(rows) is not int
@@ -405,15 +447,20 @@ class GameMakerProject:
                     sheet.crop((left, top, left + cell_width, top + cell_height)).save(frame_path)
                     frames.append(str(frame_path))
             return self.create_sprite(
-                name, frames, fps, target_width, target_height
+                name, frames, fps, target_width, target_height, trim_transparent
             )
 
     def replace_sprite_frames(
         self, name: str, image_paths: list[str], fps: float = 8.0,
+        trim_transparent: bool = False,
+        target_width: int | None = None, target_height: int | None = None,
     ) -> dict[str, Any]:
         """Replace a sprite's PNG frames without changing its resource name."""
         sprite, old = self._typed_resource_data(name, "GMSprite")
         sources, width, height = _sprite_inputs(image_paths, fps)
+        width, height, target_size, crop_bounds = _sprite_import_dimensions(
+            sources, width, height, trim_transparent, target_width, target_height
+        )
         path = self._inside_project(sprite["path"])
         old_frames = [frame["name"] for frame in old.get("frames", [])]
         old_layers = [layer["name"] for layer in old.get("layers", [])]
@@ -424,7 +471,9 @@ class GameMakerProject:
         metadata = sprite_metadata(name, width, height, frame_ids, fps)
         layer_id = metadata["layers"][0]["name"]
 
-        _write_sprite_frames(path.parent, sources, frame_ids, layer_id)
+        _write_sprite_frames(
+            path.parent, sources, frame_ids, layer_id, target_size, crop_bounds
+        )
         _write_yy(path, metadata)
 
         for frame_id in old_frames:

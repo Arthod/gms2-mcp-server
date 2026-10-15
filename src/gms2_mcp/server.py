@@ -82,10 +82,11 @@ def set_room_background(project_file: str, room_name: str, sprite_name: str) -> 
 def create_sprite(
     project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
     target_width: int | None = None, target_height: int | None = None,
+    trim_transparent: bool = False,
 ) -> dict:
-    """Import PNG frames as a centered sprite, optionally resizing to native dimensions."""
+    """Import centered PNG frames, optionally trimming and resizing."""
     return GameMakerProject(project_file).create_sprite(
-        name, image_paths, fps, target_width, target_height
+        name, image_paths, fps, target_width, target_height, trim_transparent
     )
 
 
@@ -94,19 +95,25 @@ def create_sprite_from_sheet(
     project_file: str, name: str, image_path: str, columns: int, rows: int,
     fps: float = 8.0, target_width: int | None = None,
     target_height: int | None = None,
+    trim_transparent: bool = False,
 ) -> dict:
     """Import a PNG grid as sprite frames in row-major order."""
     return GameMakerProject(project_file).create_sprite_from_sheet(
-        name, image_path, columns, rows, fps, target_width, target_height
+        name, image_path, columns, rows, fps, target_width, target_height,
+        trim_transparent
     )
 
 
 @server.tool()
 def replace_sprite_frames(
     project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
+    trim_transparent: bool = False,
+    target_width: int | None = None, target_height: int | None = None,
 ) -> dict:
     """Replace an existing sprite's PNG frames while preserving its resource name."""
-    return GameMakerProject(project_file).replace_sprite_frames(name, image_paths, fps)
+    return GameMakerProject(project_file).replace_sprite_frames(
+        name, image_paths, fps, trim_transparent, target_width, target_height
+    )
 
 
 @server.tool()

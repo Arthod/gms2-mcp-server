@@ -42,12 +42,15 @@ use a populated room as a template while clearing its instances and background s
 `create_sprite` imports same-size PNG frames with a centered origin. Optional
 `target_width` and `target_height` resize the imported frames with nearest-neighbor
 sampling while leaving the source PNGs unchanged.
+`trim_transparent` removes shared transparent padding across frames before
+resizing. It uses one crop for all frames so animation alignment stays intact.
 `create_sprite_from_sheet` imports up to 32 grid cells in row-major order. It
 centers equal-sized crops even when the sheet width or height is not divisible
 by the grid, then optionally resizes the frames to native sprite dimensions.
 `resize_sprite` changes an existing sprite's actual PNG and metadata dimensions
 with nearest-neighbor sampling, preserving frame IDs, layers, and alpha.
-`replace_sprite_frames` updates an existing sprite while preserving references to it.
+`replace_sprite_frames` updates an existing sprite while preserving references to
+it. It also accepts trimming and target dimensions.
 `set_room_background` stretches a sprite across a room's background layer.
 `set_object_event` creates or replaces Create, Step, Draw, and Draw GUI GML events.
 

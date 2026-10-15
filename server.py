@@ -22,6 +22,7 @@ from mcp.server.fastmcp import FastMCP
 
 import yyp
 import resources
+import sprites
 import igor
 import github
 
@@ -110,6 +111,90 @@ def write_object_event(object_name: str, event_file: str, source: str) -> str:
     """Overwrite the GML source of one existing event on an object."""
     resources.write_object_event(PROJECT_DIR, object_name, event_file, source)
     return f"Wrote {len(source)} chars to {object_name}/{event_file}."
+
+
+# --- Tools: sprites --------------------------------------------------------------
+# Unlike scripts/object events above, these create and delete resources, so
+# they also read/write the .yyp manifest via yyp.register_resource() /
+# yyp.remove_resource(). Requires Pillow (`pip install Pillow`). As always:
+# close the project in the IDE and back up (or use git) before running these.
+
+@mcp.tool()
+def create_sprite(
+    sprite_name: str,
+    image_paths: list[str],
+    origin: int = 0,
+    parent_folder: str = "Sprites",
+) -> dict:
+    """Create a new sprite resource from one or more source PNG images and
+    register it in the .yyp manifest.
+
+    Args:
+        sprite_name: New resource name (e.g. 'spr_player'). Must not already exist.
+        image_paths: Absolute paths to one PNG per animation frame, in
+            order. All frames must be exactly the same pixel size.
+        origin: GMS2 origin constant — 0=top-left, 4=middle-center, 8=bottom-right,
+            etc. (see the IDE's Origin dropdown for the full list).
+        parent_folder: Name of an existing asset-browser folder to file this
+            sprite under, e.g. 'Sprites' or 'Sprites/Player'. If the folder
+            doesn't actually exist in the project the sprite is still
+            created, but it may not show up where expected in the IDE until
+            you move it.
+    """
+    manifest = yyp.load_manifest(PROJECT_PATH)
+    info = sprites.create_sprite(PROJECT_DIR, sprite_name, image_paths, origin, parent_folder)
+    if not yyp.has_folder(manifest, parent_folder):
+        # Not fatal — the project still opens — but flag it since a missing
+        # folder is easy to miss until you're looking at the IDE.
+        info["warning"] = (
+            f"'{parent_folder}' isn't a folder that exists in this project's asset "
+            "browser yet; the sprite was still created but may not show up where expected."
+        )
+    yyp.register_resource(manifest, sprite_name, info["path"])
+    yyp.save_manifest(PROJECT_PATH, manifest)
+    return info
+
+
+@mcp.tool()
+def delete_sprite(sprite_name: str) -> str:
+    """Delete a sprite resource from disk and remove it from the .yyp manifest.
+
+    Does NOT check whether objects or rooms still reference this sprite —
+    deleting one that's in use will leave broken references until you fix
+    them up in the IDE.
+    """
+    sprites.delete_sprite(PROJECT_DIR, sprite_name)
+    manifest = yyp.load_manifest(PROJECT_PATH)
+    removed = yyp.remove_resource(manifest, sprite_name)
+    yyp.save_manifest(PROJECT_PATH, manifest)
+    note = "" if removed else " (was not registered in the .yyp manifest)"
+    return f"Deleted sprite '{sprite_name}'{note}."
+
+
+@mcp.tool()
+def add_sprite_frame(sprite_name: str, image_path: str, index: int | None = None) -> dict:
+    """Add one new frame to an existing sprite from a source PNG.
+
+    The image must match the sprite's current width/height exactly.
+    Appends to the end by default; pass index to insert at a 0-based position.
+    """
+    return sprites.add_sprite_frame(PROJECT_DIR, sprite_name, image_path, index)
+
+
+@mcp.tool()
+def remove_sprite_frame(sprite_name: str, frame_index: int) -> dict:
+    """Remove one frame (0-based position) from an existing sprite.
+
+    Refuses to remove a sprite's last remaining frame — use delete_sprite
+    to remove the whole resource instead.
+    """
+    return sprites.remove_sprite_frame(PROJECT_DIR, sprite_name, frame_index)
+
+
+@mcp.tool()
+def get_sprite_info(sprite_name: str) -> dict:
+    """Return a sprite's width, height, origin constant, and frame count/names."""
+    return sprites.get_sprite_info(PROJECT_DIR, sprite_name)
 
 
 # --- Tools: build / run via Igor ------------------------------------------------

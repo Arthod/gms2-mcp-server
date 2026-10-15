@@ -22,41 +22,41 @@ RESOURCE_TYPE_MAP = {
 
 def load_manifest(yyp_path: Path) -> dict:
     with open(yyp_path, "r", encoding="utf-8-sig") as f:
-        return json.loads(_remove_trailing_commas(f.read()))
+        return json.load(f)
 
 
-def _remove_trailing_commas(source: str) -> str:
-    """Remove GameMaker's JSON trailing commas without altering strings."""
-    result = []
-    in_string = False
-    escaped = False
+def save_manifest(yyp_path: Path, manifest: dict) -> None:
+    with open(yyp_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+        f.write("\n")
 
-    for index, char in enumerate(source):
-        if in_string:
-            result.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
 
-        if char == '"':
-            in_string = True
-            result.append(char)
-            continue
+def register_resource(manifest: dict, name: str, path: str) -> None:
+    """Add a resource entry to the .yyp manifest's flat resources list.
+    No-ops if a resource with this name is already registered (rather than
+    creating a duplicate entry, which confuses the IDE)."""
+    entries = manifest.setdefault("resources", [])
+    for entry in entries:
+        if entry.get("id", {}).get("name") == name:
+            return
+    entries.append({"id": {"name": name, "path": path}})
 
-        if char == ",":
-            next_index = index + 1
-            while next_index < len(source) and source[next_index].isspace():
-                next_index += 1
-            if next_index < len(source) and source[next_index] in "}]":
-                continue
 
-        result.append(char)
+def remove_resource(manifest: dict, name: str) -> bool:
+    """Remove a resource entry from the .yyp manifest by name.
+    Returns True if an entry was actually removed."""
+    entries = manifest.get("resources", [])
+    before = len(entries)
+    manifest["resources"] = [e for e in entries if e.get("id", {}).get("name") != name]
+    return len(manifest["resources"]) != before
 
-    return "".join(result)
+
+def has_folder(manifest: dict, folder_name: str) -> bool:
+    """Check whether a folder (e.g. 'Sprites') exists in the project's
+    asset-browser folder tree, so callers can warn rather than silently
+    point a new resource's "parent" at a folder that isn't there."""
+    target = f"folders/{folder_name}.yy"
+    return any(f.get("folderPath") == target for f in manifest.get("Folders", []))
 
 
 def _resource_entries(manifest: dict) -> list[dict]:

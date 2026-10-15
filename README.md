@@ -53,6 +53,10 @@ Restart Claude Desktop and the tools should be available:
 `list_object_events`, `read_object_event`, `write_object_event`,
 `build_project`, `get_project_info`
 
+**Sprites:** `create_sprite`, `delete_sprite`, `add_sprite_frame`,
+`remove_sprite_frame`, `get_sprite_info` (requires `Pillow`, now in
+`requirements.txt`)
+
 **Git/GitHub:** `git_status`, `git_commit`, `git_push`, `git_create_branch`,
 `create_pull_request`, `list_pull_requests`, `get_pull_request_status`,
 `merge_pull_request`, `list_issues`, `create_issue`, `get_repo_info`,
@@ -115,11 +119,19 @@ Notes specific to VS Code:
 
 ## Known limitations (read before extending)
 
-- **No new-resource creation yet.** `write_script` / `write_object_event`
-  only overwrite files that already exist. Creating a resource correctly
-  requires generating a new GUID, writing valid `.yy` metadata, and
-  registering it in the `.yyp` manifest — add this once the basics are
-  solid, and test it on a throwaway project first.
+- **Only sprites support create/delete so far.** `write_script` /
+  `write_object_event` still only overwrite files that already exist.
+  Objects, scripts, and rooms don't have create/delete tools yet — the
+  same GUID-generation + `.yy` metadata + `.yyp` registration pattern used
+  in `sprites.py` would extend to them.
+- **Sprite tools assume one image layer per sprite**, shared by name
+  ("default") across every frame — the common case, but not multi-layer
+  sprites. The `.yy` schema targets GMS2 2023.x/2024.x; if the IDE
+  complains after these tools touch a sprite, compare against a real
+  sprite `.yy` from your installed version and adjust `sprites.py`.
+- **`delete_sprite`/`remove_sprite_frame` don't check for references** —
+  removing a sprite (or its last-used frame) that an object or room still
+  points at will leave a broken reference until you fix it up in the IDE.
 - **Don't run this against a project open in the IDE.** GMS2 doesn't
   reliably watch for external file changes; you risk conflicting writes.
   Close the project in the IDE (or reload it) after the server edits files.
@@ -138,7 +150,10 @@ Notes specific to VS Code:
 
 ## Next steps to build out
 
-- Resource creation (objects, scripts, rooms) with proper `.yyp` registration
+- Resource creation for objects, scripts, and rooms, following the
+  `sprites.py` pattern (GUID + `.yy` metadata + `.yyp` registration)
+- Reference checking before delete (scan objects/rooms for a sprite's name
+  before `delete_sprite` removes it)
 - Room editing (instance placement, layer manipulation)
-- Sprite import (frames from PNG sequences)
+- Multi-layer sprite support
 - Parsing Igor's build output into structured error locations

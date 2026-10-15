@@ -8,6 +8,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .sprites import png_size, sprite_metadata
+
 
 def _without_trailing_commas(source: str) -> str:
     """Remove commas before closing brackets, leaving quoted strings untouched."""
@@ -225,6 +227,83 @@ class GameMakerProject:
                 (path / f"{event_name}_0.gml").write_text(code, encoding="utf-8")
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
+
+    def create_sprite(self, name: str, image_paths: list[str], fps: float = 8.0) -> dict[str, Any]:
+        """Import same-size PNG frames as a centered sprite."""
+        name = _resource_name(name)
+        if any(item["name"] == name for item in self.list_resources()):
+            raise ValueError(f"Resource already exists: {name}")
+        if not image_paths or len(image_paths) > 32:
+            raise ValueError("A sprite needs 1 to 32 PNG frames")
+        if not 0 < fps <= 60:
+            raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
+        sources = [Path(item).expanduser().resolve() for item in image_paths]
+        dimensions = [png_size(path) for path in sources]
+        if len(set(dimensions)) != 1:
+            raise ValueError("All sprite frames must have the same dimensions")
+        width, height = dimensions[0]
+        directory = self.root / "sprites" / name
+        if directory.exists():
+            raise ValueError(f"Sprite directory already exists: {directory}")
+
+        frame_ids = [str(uuid.uuid4()) for _ in sources]
+        metadata = sprite_metadata(name, width, height, frame_ids, fps)
+        layer_id = metadata["layers"][0]["name"]
+        directory.mkdir(parents=True)
+        for source, frame_id in zip(sources, frame_ids):
+            image = source.read_bytes()
+            (directory / f"{frame_id}.png").write_bytes(image)
+            layer_path = directory / "layers" / frame_id
+            layer_path.mkdir(parents=True)
+            (layer_path / f"{layer_id}.png").write_bytes(image)
+        relative_path = f"sprites/{name}/{name}.yy"
+        _write_yy(directory / f"{name}.yy", metadata)
+        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
+        return {"name": name, "path": relative_path, "width": width,
+                "height": height, "frames": len(frame_ids), "origin": "center"}
+
+    def set_object_sprite(self, object_name: str, sprite_name: str) -> dict[str, str]:
+        """Assign an existing sprite to an existing object."""
+        obj = self._typed_resource(object_name, "GMObject")
+        sprite = self._typed_resource(sprite_name, "GMSprite")
+        path = self._inside_project(obj["path"])
+        metadata = read_yy(path)
+        metadata["spriteId"] = {"name": sprite_name, "path": sprite["path"]}
+        _write_yy(path, metadata)
+        return {"object": object_name, "sprite": sprite_name}
+
+    def set_object_event(self, object_name: str, event_name: str, code: str) -> dict[str, str]:
+        """Replace Create or Step GML for an existing object."""
+        if event_name not in {"Create", "Step"}:
+            raise ValueError("Supported editable events: Create, Step")
+        obj = self._typed_resource(object_name, "GMObject")
+        path = self._inside_project(obj["path"])
+        metadata = read_yy(path)
+        event_type = {"Create": 0, "Step": 3}[event_name]
+        if not any(event.get("eventType") == event_type and event.get("eventNum") == 0
+                   for event in metadata.get("eventList", [])):
+            raise ValueError(f"Object has no {event_name} event: {object_name}")
+        (path.parent / f"{event_name}_0.gml").write_text(code, encoding="utf-8")
+        return {"object": object_name, "event": event_name}
+
+    def remove_object_event(self, object_name: str, event_name: str) -> dict[str, str]:
+        """Remove an object's Draw event so GameMaker draws its sprite normally."""
+        if event_name != "Draw":
+            raise ValueError("Only Draw-event removal is supported")
+        obj = self._typed_resource(object_name, "GMObject")
+        path = self._inside_project(obj["path"])
+        metadata = read_yy(path)
+        metadata["eventList"] = [event for event in metadata.get("eventList", [])
+                                 if not (event.get("eventType") == 8 and event.get("eventNum") == 0)]
+        _write_yy(path, metadata)
+        (path.parent / "Draw_0.gml").unlink(missing_ok=True)
+        return {"object": object_name, "event": event_name}
+
+    def _typed_resource(self, name: str, kind: str) -> dict[str, str]:
+        resource = next((item for item in self.list_resources(kind) if item["name"] == name), None)
+        if resource is None:
+            raise ValueError(f"{kind} resource not found: {name}")
+        return resource
 
     def _room(self, room_name: str) -> tuple[Path, dict[str, Any]]:
         room = next((item for item in self.list_resources("GMRoom") if item["name"] == room_name), None)

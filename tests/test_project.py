@@ -62,6 +62,11 @@ def test_create_object_and_place_instance(tmp_path):
     assert project.get_resource("obj_gladiator")["metadata"]["eventList"][0]["eventType"] == 0
     assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 100;\n"
     assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == "draw_self();\n"
+    project.set_object_event("obj_gladiator", "Create", "health = 80;\n")
+    project.remove_object_event("obj_gladiator", "Draw")
+    assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 80;\n"
+    assert not (tmp_path / "objects" / "obj_gladiator" / "Draw_0.gml").exists()
+    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0]
 
     placed = project.place_instance("Room1", "obj_gladiator", 32, 48)
     assert project.list_instances("Room1")[0]["name"] == placed["name"]
@@ -117,3 +122,28 @@ def test_create_object_preserves_project_layout(tmp_path):
     assert updated.count("\n") == original.count("\n") + 1
     assert '  "name":"demo",\n' in updated
     assert read_yy(project_file)["resources"][0]["id"]["name"] == "obj_player"
+
+
+def test_import_centered_sprite_and_assign_to_object(tmp_path):
+    from PIL import Image
+
+    project_file = make_project(tmp_path)
+    frames = []
+    for index in range(2):
+        image_path = tmp_path / f"frame_{index}.png"
+        Image.new("RGBA", (32, 48), (255, 0, 0, 255)).save(image_path)
+        frames.append(str(image_path))
+
+    project = GameMakerProject(project_file)
+    result = project.create_sprite("spr_player", frames, fps=8)
+    assert result["origin"] == "center"
+    sprite = project.get_resource("spr_player")["metadata"]
+    assert sprite["origin"] == 4
+    assert sprite["sequence"]["xorigin"] == 16
+    assert sprite["sequence"]["yorigin"] == 24
+    assert len(sprite["frames"]) == 2
+    for frame in sprite["frames"]:
+        assert (tmp_path / "sprites" / "spr_player" / f"{frame['name']}.png").is_file()
+
+    project.set_object_sprite("obj_player", "spr_player")
+    assert project.get_resource("obj_player")["metadata"]["spriteId"]["name"] == "spr_player"

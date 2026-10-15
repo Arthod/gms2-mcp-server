@@ -47,6 +47,30 @@ def create_room(project_file: str, name: str, template_room_name: str) -> dict:
 
 
 @server.tool()
+def create_sprite(project_file: str, name: str, image_paths: list[str], fps: float = 8.0) -> dict:
+    """Import PNG frames as a centered GameMaker sprite."""
+    return GameMakerProject(project_file).create_sprite(name, image_paths, fps)
+
+
+@server.tool()
+def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> dict:
+    """Assign a sprite resource to a GameMaker object."""
+    return GameMakerProject(project_file).set_object_sprite(object_name, sprite_name)
+
+
+@server.tool()
+def set_object_event(project_file: str, object_name: str, event_name: str, code: str) -> dict:
+    """Replace an existing object's Create or Step GML code."""
+    return GameMakerProject(project_file).set_object_event(object_name, event_name, code)
+
+
+@server.tool()
+def remove_object_event(project_file: str, object_name: str, event_name: str) -> dict:
+    """Remove an object's Draw event to use normal sprite drawing."""
+    return GameMakerProject(project_file).remove_object_event(object_name, event_name)
+
+
+@server.tool()
 def list_instances(project_file: str, room_name: str) -> list[dict]:
     """List instances in a GameMaker room."""
     return GameMakerProject(project_file).list_instances(room_name)

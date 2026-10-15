@@ -97,6 +97,22 @@ def test_create_script(tmp_path):
         project.create_script("scr_example", code)
 
 
+def test_script_and_event_updates_preserve_bom(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_script("scr_example", "old")
+    script = tmp_path / "scripts/scr_example/scr_example.gml"
+    event = tmp_path / "objects/obj_player/Create_0.gml"
+    script.write_bytes(b"\xef\xbb\xbfold")
+    event.write_bytes(b"\xef\xbb\xbfold")
+
+    project.set_script_code("scr_example", "new")
+    project.set_object_event("obj_player", "Create", "new")
+    assert script.read_bytes() == b"\xef\xbb\xbfnew"
+    assert event.read_bytes() == b"\xef\xbb\xbfnew"
+    assert not script.with_suffix(".gml.tmp").exists()
+    assert not event.with_suffix(".gml.tmp").exists()
+
+
 def test_rejects_invalid_metadata(tmp_path):
     path = tmp_path / "invalid.yy"
     path.write_text(json.dumps([1, 2]), encoding="utf-8")

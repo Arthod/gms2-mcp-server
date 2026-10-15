@@ -55,14 +55,28 @@ def read_yy(path: Path) -> dict[str, Any]:
     return data
 
 
-def _write_yy(path: Path, data: dict[str, Any]) -> None:
-    """Replace one metadata file only after the new content is fully written."""
+def _atomic_write(path: Path, content: bytes) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
     try:
-        temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        temporary.write_bytes(content)
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _write_gml(path: Path, code: str) -> None:
+    bom = b""
+    if path.exists():
+        with path.open("rb") as current:
+            if current.read(3) == b"\xef\xbb\xbf":
+                bom = b"\xef\xbb\xbf"
+    _atomic_write(path, bom + code.encode("utf-8"))
+
+
+def _write_yy(path: Path, data: dict[str, Any]) -> None:
+    """Replace one metadata file only after the new content is fully written."""
+    content = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    _atomic_write(path, content)
 
 
 def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int = 0) -> None:
@@ -115,18 +129,46 @@ def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int
     else:
         comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
         updated = source[:closing] + comma + encoded + "," + source[closing:]
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    try:
-        temporary.write_bytes(bom + updated.encode("utf-8"))
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    _atomic_write(path, bom + updated.encode("utf-8"))
 
 
 def _resource_name(name: str) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise ValueError("Resource names must contain only letters, digits, and underscores")
     return name
+
+
+def _sprite_inputs(image_paths: list[str], fps: float) -> tuple[list[Path], int, int]:
+    if not image_paths or len(image_paths) > 32:
+        raise ValueError("A sprite needs 1 to 32 PNG frames")
+    if not 0 < fps <= 60:
+        raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
+    sources = [Path(item).expanduser().resolve() for item in image_paths]
+    dimensions = {png_size(path) for path in sources}
+    if len(dimensions) != 1:
+        raise ValueError("All sprite frames must have the same dimensions")
+    width, height = dimensions.pop()
+    return sources, width, height
+
+
+def _write_sprite_frames(
+    directory: Path, sources: list[Path], frame_ids: list[str], layer_id: str,
+    target_size: tuple[int, int] | None = None,
+) -> None:
+    for source, frame_id in zip(sources, frame_ids):
+        if target_size is None:
+            content = source.read_bytes()
+        else:
+            with Image.open(source) as original:
+                output = BytesIO()
+                original.resize(target_size, Image.Resampling.NEAREST).save(
+                    output, format="PNG"
+                )
+                content = output.getvalue()
+        (directory / f"{frame_id}.png").write_bytes(content)
+        layer_path = directory / "layers" / frame_id
+        layer_path.mkdir(parents=True)
+        (layer_path / f"{layer_id}.png").write_bytes(content)
 
 
 class GameMakerProject:
@@ -209,12 +251,7 @@ class GameMakerProject:
         if count != 1:
             raise ValueError(f"Expected one matching GML snippet; found {count}")
         bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        try:
-            temporary.write_bytes(bom + source.replace(old, new, 1).encode("utf-8"))
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        _atomic_write(path, bom + source.replace(old, new, 1).encode("utf-8"))
         return {"path": relative_path}
 
     def create_script(self, name: str, code: str) -> dict[str, str]:
@@ -242,7 +279,7 @@ class GameMakerProject:
         """Replace the GML source of an existing script resource."""
         script = self._typed_resource(name, "GMScript")
         source = self._inside_project(script["path"]).with_suffix(".gml")
-        source.write_text(code, encoding="utf-8")
+        _write_gml(source, code)
         return {"name": name, "path": str(source.relative_to(self.root)).replace("\\", "/")}
 
     def create_object(
@@ -311,21 +348,15 @@ class GameMakerProject:
         name = _resource_name(name)
         if self._resource_exists(name):
             raise ValueError(f"Resource already exists: {name}")
-        if not image_paths or len(image_paths) > 32:
-            raise ValueError("A sprite needs 1 to 32 PNG frames")
-        if not 0 < fps <= 60:
-            raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
-        sources = [Path(item).expanduser().resolve() for item in image_paths]
-        dimensions = [png_size(path) for path in sources]
-        if len(set(dimensions)) != 1:
-            raise ValueError("All sprite frames must have the same dimensions")
-        width, height = dimensions[0]
+        sources, width, height = _sprite_inputs(image_paths, fps)
+        target_size = None
         if target_width is not None or target_height is not None:
             if (type(target_width) is not int or type(target_height) is not int
                     or not (1 <= target_width <= 4096)
                     or not (1 <= target_height <= 4096)):
                 raise ValueError("Target dimensions must be integers from 1 to 4096")
             width, height = target_width, target_height
+            target_size = (width, height)
         directory = self.root / "sprites" / name
         if directory.exists():
             raise ValueError(f"Sprite directory already exists: {directory}")
@@ -334,20 +365,7 @@ class GameMakerProject:
         metadata = sprite_metadata(name, width, height, frame_ids, fps)
         layer_id = metadata["layers"][0]["name"]
         directory.mkdir(parents=True)
-        for source, frame_id in zip(sources, frame_ids):
-            if (target_width, target_height) == (None, None):
-                image = source.read_bytes()
-            else:
-                with Image.open(source) as original:
-                    output = BytesIO()
-                    original.resize((width, height), Image.Resampling.NEAREST).save(
-                        output, format="PNG"
-                    )
-                    image = output.getvalue()
-            (directory / f"{frame_id}.png").write_bytes(image)
-            layer_path = directory / "layers" / frame_id
-            layer_path.mkdir(parents=True)
-            (layer_path / f"{layer_id}.png").write_bytes(image)
+        _write_sprite_frames(directory, sources, frame_ids, layer_id, target_size)
         relative_path = f"sprites/{name}/{name}.yy"
         _write_yy(directory / f"{name}.yy", metadata)
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
@@ -358,18 +376,9 @@ class GameMakerProject:
         self, name: str, image_paths: list[str], fps: float = 8.0,
     ) -> dict[str, Any]:
         """Replace a sprite's PNG frames without changing its resource name."""
-        sprite = self._typed_resource(name, "GMSprite")
-        if not image_paths or len(image_paths) > 32:
-            raise ValueError("A sprite needs 1 to 32 PNG frames")
-        if not 0 < fps <= 60:
-            raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
-        sources = [Path(item).expanduser().resolve() for item in image_paths]
-        dimensions = [png_size(path) for path in sources]
-        if len(set(dimensions)) != 1:
-            raise ValueError("All sprite frames must have the same dimensions")
-        width, height = dimensions[0]
+        sprite, old = self._typed_resource_data(name, "GMSprite")
+        sources, width, height = _sprite_inputs(image_paths, fps)
         path = self._inside_project(sprite["path"])
-        old = read_yy(path)
         old_frames = [frame["name"] for frame in old.get("frames", [])]
         old_layers = [layer["name"] for layer in old.get("layers", [])]
         if any(not re.fullmatch(r"[0-9a-fA-F-]{36}", value)
@@ -379,12 +388,7 @@ class GameMakerProject:
         metadata = sprite_metadata(name, width, height, frame_ids, fps)
         layer_id = metadata["layers"][0]["name"]
 
-        for source, frame_id in zip(sources, frame_ids):
-            image = source.read_bytes()
-            (path.parent / f"{frame_id}.png").write_bytes(image)
-            layer_path = path.parent / "layers" / frame_id
-            layer_path.mkdir(parents=True)
-            (layer_path / f"{layer_id}.png").write_bytes(image)
+        _write_sprite_frames(path.parent, sources, frame_ids, layer_id)
         _write_yy(path, metadata)
 
         for frame_id in old_frames:
@@ -402,9 +406,8 @@ class GameMakerProject:
         if (type(width) is not int or type(height) is not int
                 or not (1 <= width <= 4096) or not (1 <= height <= 4096)):
             raise ValueError("Sprite dimensions must be integers from 1 to 4096")
-        sprite = self._typed_resource(name, "GMSprite")
+        sprite, data = self._typed_resource_data(name, "GMSprite")
         path = self._inside_project(sprite["path"])
-        data = read_yy(path)
         old_width, old_height = data["width"], data["height"]
         frame_ids = [frame["name"] for frame in data["frames"]]
         layer_ids = [layer["name"] for layer in data["layers"]]
@@ -453,21 +456,16 @@ class GameMakerProject:
                 raise ValueError(f"Expected one {key} field in sprite metadata")
 
         for target, content in images.items():
-            temporary = target.with_suffix(".png.tmp")
-            temporary.write_bytes(content)
-            temporary.replace(target)
-        temporary = path.with_suffix(".yy.tmp")
-        temporary.write_bytes(bom + metadata.encode("utf-8"))
-        temporary.replace(path)
+            _atomic_write(target, content)
+        _atomic_write(path, bom + metadata.encode("utf-8"))
         return {"name": name, "width": width, "height": height,
                 "frames": len(frame_ids), "layers": len(layer_ids)}
 
     def set_object_sprite(self, object_name: str, sprite_name: str) -> dict[str, str]:
         """Assign an existing sprite to an existing object."""
-        obj = self._typed_resource(object_name, "GMObject")
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
         sprite = self._typed_resource(sprite_name, "GMSprite")
         path = self._inside_project(obj["path"])
-        metadata = read_yy(path)
         metadata["spriteId"] = {"name": sprite_name, "path": sprite["path"]}
         _write_yy(path, metadata)
         return {"object": object_name, "sprite": sprite_name}
@@ -478,9 +476,8 @@ class GameMakerProject:
                   "Draw": (8, 0), "Draw GUI": (8, 64)}
         if event_name not in events:
             raise ValueError("Supported editable events: Create, Step, Draw, Draw GUI")
-        obj = self._typed_resource(object_name, "GMObject")
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
-        metadata = read_yy(path)
         event_type, event_num = events[event_name]
         if not any(event.get("eventType") == event_type and event.get("eventNum") == event_num
                    for event in metadata.get("eventList", [])):
@@ -491,7 +488,7 @@ class GameMakerProject:
             })
             _write_yy(path, metadata)
         filename = f"Draw_{event_num}.gml" if event_type == 8 else f"{event_name}_0.gml"
-        (path.parent / filename).write_text(code, encoding="utf-8")
+        _write_gml(path.parent / filename, code)
         return {"object": object_name, "event": event_name}
 
     def remove_object_event(self, object_name: str, event_name: str) -> dict[str, str]:
@@ -499,9 +496,8 @@ class GameMakerProject:
         if event_name not in {"Draw", "Draw GUI"}:
             raise ValueError("Only Draw and Draw GUI removal is supported")
         event_num = 0 if event_name == "Draw" else 64
-        obj = self._typed_resource(object_name, "GMObject")
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
-        metadata = read_yy(path)
         metadata["eventList"] = [event for event in metadata.get("eventList", [])
                                  if not (event.get("eventType") == 8 and
                                          event.get("eventNum") == event_num)]
@@ -510,10 +506,19 @@ class GameMakerProject:
         return {"object": object_name, "event": event_name}
 
     def _typed_resource(self, name: str, kind: str) -> dict[str, str]:
-        resource = self._resource_reference(name)
-        if resource is None or read_yy(self._inside_project(resource["path"])).get("resourceType") != kind:
-            raise ValueError(f"{kind} resource not found: {name}")
+        resource, _ = self._typed_resource_data(name, kind)
         return resource
+
+    def _typed_resource_data(
+        self, name: str, kind: str,
+    ) -> tuple[dict[str, str], dict[str, Any]]:
+        resource = self._resource_reference(name)
+        if resource is None:
+            raise ValueError(f"{kind} resource not found: {name}")
+        metadata = read_yy(self._inside_project(resource["path"]))
+        if metadata.get("resourceType") != kind:
+            raise ValueError(f"{kind} resource not found: {name}")
+        return resource, metadata
 
     def _room(self, room_name: str) -> tuple[Path, dict[str, Any]]:
         room = self._resource_reference(room_name)

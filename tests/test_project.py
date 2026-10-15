@@ -469,6 +469,22 @@ def test_create_sprite_trims_shared_transparent_padding(tmp_path):
         project.create_sprite("spr_blank", [str(blank)], trim_transparent=True)
 
 
+def test_inspect_sprite_reports_frame_content_and_dimensions(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "portrait.png"
+    image = Image.new("RGBA", (8, 6), (0, 0, 0, 0))
+    image.paste((255, 0, 0, 255), (2, 1, 6, 5))
+    image.save(source)
+    project.create_sprite("spr_portrait", [str(source)])
+
+    result = project.inspect_sprite("spr_portrait")
+    assert result["metadata_size"] == [8, 6]
+    assert result["frames"][0]["pixel_size"] == [8, 6]
+    assert result["frames"][0]["visible_bounds"] == [2, 1, 6, 5]
+
+
 def test_replace_sprite_trims_and_resizes_without_losing_reference(tmp_path):
     from PIL import Image
 

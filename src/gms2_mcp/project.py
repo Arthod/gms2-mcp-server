@@ -291,6 +291,27 @@ class GameMakerProject:
             raise ValueError(f"Resource not found: {name}")
         return {"path": resource["path"], "metadata": read_yy(self._inside_project(resource["path"]))}
 
+    def inspect_sprite(self, name: str) -> dict[str, Any]:
+        """Compare sprite metadata with PNG dimensions and visible pixel bounds."""
+        resource, data = self._typed_resource_data(name, "GMSprite")
+        directory = self._inside_project(resource["path"]).parent
+        frames = []
+        for frame in data["frames"]:
+            frame_id = frame["name"]
+            if not re.fullmatch(r"[0-9a-fA-F-]{36}", frame_id):
+                raise ValueError("Sprite contains an invalid frame identifier")
+            with Image.open(directory / f"{frame_id}.png") as image:
+                bounds = image.convert("RGBA").getchannel("A").getbbox()
+                frames.append({
+                    "frame": frame_id,
+                    "pixel_size": list(image.size),
+                    "visible_bounds": list(bounds) if bounds else None,
+                })
+        return {
+            "name": name, "metadata_size": [data["width"], data["height"]],
+            "frames": frames,
+        }
+
     def read_gml(self, relative_path: str) -> str:
         """Read a GML file within the project."""
         path = self._inside_project(relative_path)

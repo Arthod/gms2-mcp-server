@@ -13,7 +13,7 @@ python -m pip install -e .
 
 Configure an MCP client to launch `gms2-mcp` over stdio. Each tool takes an
 absolute path to the project's `.yyp` file. Available tools are
-`list_resources`, `get_resource`, `read_gml`, `replace_gml`, `create_script`, `set_script_code`, `create_object`,
+`list_resources`, `get_resource`, `inspect_sprite`, `read_gml`, `replace_gml`, `create_script`, `set_script_code`, `create_object`,
 `create_room`, `set_start_room`, `set_room_background`, `create_sprite`, `create_sprite_from_sheet`,
 `replace_sprite_frames`, `resize_sprite`,
 `set_object_sprite`, `set_object_event`,
@@ -47,6 +47,8 @@ resizing. It uses one crop for all frames so animation alignment stays intact.
 `create_sprite_from_sheet` imports up to 32 grid cells in row-major order. It
 centers equal-sized crops even when the sheet width or height is not divisible
 by the grid, then optionally resizes the frames to native sprite dimensions.
+`inspect_sprite` reports the metadata size, PNG size, and visible pixel bounds
+of every frame to help diagnose unexpectedly small or empty sprites.
 `resize_sprite` changes an existing sprite's actual PNG and metadata dimensions
 with nearest-neighbor sampling, preserving frame IDs, layers, and alpha.
 `replace_sprite_frames` updates an existing sprite while preserving references to

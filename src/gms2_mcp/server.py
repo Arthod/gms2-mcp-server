@@ -23,6 +23,12 @@ def get_resource(project_file: str, name: str) -> dict:
 
 
 @server.tool()
+def inspect_sprite(project_file: str, name: str) -> dict:
+    """Report sprite metadata size, actual PNG sizes, and visible pixel bounds."""
+    return GameMakerProject(project_file).inspect_sprite(name)
+
+
+@server.tool()
 def read_gml(project_file: str, relative_path: str) -> str:
     """Read a .gml source file in a GameMaker project."""
     return GameMakerProject(project_file).read_gml(relative_path)

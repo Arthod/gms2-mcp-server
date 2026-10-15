@@ -266,6 +266,49 @@ class GameMakerProject:
         return {"name": name, "path": relative_path, "width": width,
                 "height": height, "frames": len(frame_ids), "origin": "center"}
 
+    def replace_sprite_frames(
+        self, name: str, image_paths: list[str], fps: float = 8.0,
+    ) -> dict[str, Any]:
+        """Replace a sprite's PNG frames without changing its resource name."""
+        sprite = self._typed_resource(name, "GMSprite")
+        if not image_paths or len(image_paths) > 32:
+            raise ValueError("A sprite needs 1 to 32 PNG frames")
+        if not 0 < fps <= 60:
+            raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
+        sources = [Path(item).expanduser().resolve() for item in image_paths]
+        dimensions = [png_size(path) for path in sources]
+        if len(set(dimensions)) != 1:
+            raise ValueError("All sprite frames must have the same dimensions")
+        width, height = dimensions[0]
+        path = self._inside_project(sprite["path"])
+        old = read_yy(path)
+        old_frames = [frame["name"] for frame in old.get("frames", [])]
+        old_layers = [layer["name"] for layer in old.get("layers", [])]
+        if any(not re.fullmatch(r"[0-9a-fA-F-]{36}", value)
+               for value in old_frames + old_layers):
+            raise ValueError("Sprite contains an invalid frame or layer identifier")
+        frame_ids = [str(uuid.uuid4()) for _ in sources]
+        metadata = sprite_metadata(name, width, height, frame_ids, fps)
+        layer_id = metadata["layers"][0]["name"]
+
+        for source, frame_id in zip(sources, frame_ids):
+            image = source.read_bytes()
+            (path.parent / f"{frame_id}.png").write_bytes(image)
+            layer_path = path.parent / "layers" / frame_id
+            layer_path.mkdir(parents=True)
+            (layer_path / f"{layer_id}.png").write_bytes(image)
+        _write_yy(path, metadata)
+
+        for frame_id in old_frames:
+            (path.parent / f"{frame_id}.png").unlink(missing_ok=True)
+            layer_path = path.parent / "layers" / frame_id
+            for old_layer_id in old_layers:
+                (layer_path / f"{old_layer_id}.png").unlink(missing_ok=True)
+            if layer_path.is_dir() and not any(layer_path.iterdir()):
+                layer_path.rmdir()
+        return {"name": name, "path": sprite["path"], "width": width,
+                "height": height, "frames": len(frame_ids), "origin": "center"}
+
     def set_object_sprite(self, object_name: str, sprite_name: str) -> dict[str, str]:
         """Assign an existing sprite to an existing object."""
         obj = self._typed_resource(object_name, "GMObject")

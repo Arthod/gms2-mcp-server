@@ -59,6 +59,14 @@ def create_sprite(project_file: str, name: str, image_paths: list[str], fps: flo
 
 
 @server.tool()
+def replace_sprite_frames(
+    project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
+) -> dict:
+    """Replace an existing sprite's PNG frames while preserving its resource name."""
+    return GameMakerProject(project_file).replace_sprite_frames(name, image_paths, fps)
+
+
+@server.tool()
 def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> dict:
     """Assign a sprite resource to a GameMaker object."""
     return GameMakerProject(project_file).set_object_sprite(object_name, sprite_name)

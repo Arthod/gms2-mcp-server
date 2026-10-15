@@ -201,3 +201,15 @@ def test_import_centered_sprite_and_assign_to_object(tmp_path):
 
     project.set_object_sprite("obj_player", "spr_player")
     assert project.get_resource("obj_player")["metadata"]["spriteId"]["name"] == "spr_player"
+
+    old_ids = [frame["name"] for frame in sprite["frames"]]
+    replacement = tmp_path / "replacement.png"
+    Image.new("RGBA", (48, 48), (0, 0, 255, 255)).save(replacement)
+    project.replace_sprite_frames("spr_player", [str(replacement)], fps=6)
+    updated = project.get_resource("spr_player")["metadata"]
+    assert updated["width"] == updated["height"] == 48
+    assert len(updated["frames"]) == 1
+    assert updated["sequence"]["xorigin"] == 24
+    assert project.get_resource("obj_player")["metadata"]["spriteId"]["name"] == "spr_player"
+    assert not any((tmp_path / "sprites" / "spr_player" / f"{old_id}.png").exists()
+                   for old_id in old_ids)

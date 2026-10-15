@@ -24,6 +24,8 @@ Create, Step, Draw, and Draw GUI event code. `place_instance` requires an existi
 layer in the target room.
 `replace_gml` changes one exact snippet in a GML file and rejects missing or
 ambiguous matches, so small edits leave the rest of the file intact.
+It works on object Draw GUI events as well as scripts, which is useful for
+small layout and tooltip fixes.
 `create_script` adds a reusable GML script asset, and `set_script_code` replaces
 the source of an existing script.
 For sprite-based scenes, import PNGs with `create_sprite`, put placement and

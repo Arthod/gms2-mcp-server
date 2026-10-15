@@ -1,4 +1,4 @@
-"""Read GameMaker project metadata without modifying project files."""
+"""Inspect and edit GameMaker project resources."""
 
 from __future__ import annotations
 
@@ -12,6 +12,14 @@ from typing import Any
 from PIL import Image
 
 from .sprites import png_size, sprite_metadata
+
+
+OBJECT_EVENTS = {
+    "Create": (0, 0, "Create_0.gml"),
+    "Step": (3, 0, "Step_0.gml"),
+    "Draw": (8, 0, "Draw_0.gml"),
+    "Draw GUI": (8, 64, "Draw_64.gml"),
+}
 
 
 def _without_trailing_commas(source: str) -> str:
@@ -138,6 +146,14 @@ def _resource_name(name: str) -> str:
     return name
 
 
+def _event_metadata(event_type: int, event_num: int) -> dict[str, Any]:
+    return {
+        "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
+        "eventNum": event_num, "eventType": event_type, "isDnD": False,
+        "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
+    }
+
+
 def _sprite_inputs(image_paths: list[str], fps: float) -> tuple[list[Path], int, int]:
     if not image_paths or len(image_paths) > 32:
         raise ValueError("A sprite needs 1 to 32 PNG frames")
@@ -184,17 +200,22 @@ class GameMakerProject:
             raise ValueError(f"Resource path leaves project directory: {relative_path}")
         return path
 
-    def _resource_entries(self) -> list[dict[str, Any]]:
+    def _resource_references(self) -> list[dict[str, Any]]:
         resources = read_yy(self.file).get("resources", [])
         if not isinstance(resources, list):
             raise ValueError(f"Invalid resources list in {self.file}")
-        return [item for item in resources if isinstance(item, dict)]
+        references = []
+        for entry in resources:
+            if isinstance(entry, dict):
+                reference = entry.get("id", entry)
+                if isinstance(reference, dict):
+                    references.append(reference)
+        return references
 
     def _resource_reference(self, name: str) -> dict[str, str] | None:
         matches = []
-        for entry in self._resource_entries():
-            reference = entry.get("id", entry)
-            if isinstance(reference, dict) and reference.get("name") == name:
+        for reference in self._resource_references():
+            if reference.get("name") == name:
                 path = reference.get("path")
                 if not isinstance(path, str):
                     raise ValueError(f"Resource has no path: {name}")
@@ -210,10 +231,7 @@ class GameMakerProject:
     def list_resources(self, resource_type: str | None = None) -> list[dict[str, str]]:
         """List project resources, optionally filtered by resourceType."""
         result = []
-        for entry in self._resource_entries():
-            reference = entry.get("id", entry)
-            if not isinstance(reference, dict):
-                continue
+        for reference in self._resource_references():
             name, relative_path = reference.get("name"), reference.get("path")
             if not isinstance(name, str) or not isinstance(relative_path, str):
                 continue
@@ -293,28 +311,19 @@ class GameMakerProject:
             raise ValueError(f"Resource already exists: {name}")
         sprite = None
         if sprite_name is not None:
-            sprite = self._resource_reference(sprite_name)
-            if (sprite is None or read_yy(self._inside_project(sprite["path"]))
-                    .get("resourceType") != "GMSprite"):
-                raise ValueError(f"Sprite not found: {sprite_name}")
+            sprite = self._typed_resource(sprite_name, "GMSprite")
         path = self.root / "objects" / name
         if path.exists():
             raise ValueError(f"Object directory already exists: {path}")
 
-        event_code = (
-            (0, 0, "Create_0.gml", create_code),
-            (3, 0, "Step_0.gml", step_code),
-            (8, 0, "Draw_0.gml", draw_code),
-            (8, 64, "Draw_64.gml", draw_gui_code),
-        )
-        events = []
-        for event_type, event_num, _, code in event_code:
-            if code is not None:
-                events.append({
-                    "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
-                    "eventNum": event_num, "eventType": event_type, "isDnD": False,
-                    "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
-                })
+        event_code = {
+            "Create": create_code, "Step": step_code,
+            "Draw": draw_code, "Draw GUI": draw_gui_code,
+        }
+        events = [
+            _event_metadata(*OBJECT_EVENTS[event_name][:2])
+            for event_name, code in event_code.items() if code is not None
+        ]
         metadata = {
             "$GMObject": "", "%Name": name, "eventList": events, "managed": True,
             "name": name, "overriddenProperties": [],
@@ -334,8 +343,9 @@ class GameMakerProject:
         relative_path = f"objects/{name}/{name}.yy"
         path.mkdir(parents=True)
         _write_yy(path / f"{name}.yy", metadata)
-        for _, _, filename, code in event_code:
+        for event_name, code in event_code.items():
             if code is not None:
+                filename = OBJECT_EVENTS[event_name][2]
                 (path / filename).write_text(code, encoding="utf-8")
         _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
@@ -472,22 +482,17 @@ class GameMakerProject:
 
     def set_object_event(self, object_name: str, event_name: str, code: str) -> dict[str, str]:
         """Create or replace an object's Create, Step, Draw, or Draw GUI event."""
-        events = {"Create": (0, 0), "Step": (3, 0),
-                  "Draw": (8, 0), "Draw GUI": (8, 64)}
-        if event_name not in events:
+        if event_name not in OBJECT_EVENTS:
             raise ValueError("Supported editable events: Create, Step, Draw, Draw GUI")
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
-        event_type, event_num = events[event_name]
+        event_type, event_num, filename = OBJECT_EVENTS[event_name]
         if not any(event.get("eventType") == event_type and event.get("eventNum") == event_num
                    for event in metadata.get("eventList", [])):
-            metadata.setdefault("eventList", []).append({
-                "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
-                "eventNum": event_num, "eventType": event_type, "isDnD": False,
-                "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
-            })
+            metadata.setdefault("eventList", []).append(
+                _event_metadata(event_type, event_num)
+            )
             _write_yy(path, metadata)
-        filename = f"Draw_{event_num}.gml" if event_type == 8 else f"{event_name}_0.gml"
         _write_gml(path.parent / filename, code)
         return {"object": object_name, "event": event_name}
 
@@ -495,14 +500,14 @@ class GameMakerProject:
         """Remove an object's Draw or Draw GUI event."""
         if event_name not in {"Draw", "Draw GUI"}:
             raise ValueError("Only Draw and Draw GUI removal is supported")
-        event_num = 0 if event_name == "Draw" else 64
+        event_type, event_num, filename = OBJECT_EVENTS[event_name]
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
         metadata["eventList"] = [event for event in metadata.get("eventList", [])
-                                 if not (event.get("eventType") == 8 and
+                                 if not (event.get("eventType") == event_type and
                                          event.get("eventNum") == event_num)]
         _write_yy(path, metadata)
-        (path.parent / f"Draw_{event_num}.gml").unlink(missing_ok=True)
+        (path.parent / filename).unlink(missing_ok=True)
         return {"object": object_name, "event": event_name}
 
     def _typed_resource(self, name: str, kind: str) -> dict[str, str]:
@@ -513,21 +518,17 @@ class GameMakerProject:
         self, name: str, kind: str,
     ) -> tuple[dict[str, str], dict[str, Any]]:
         resource = self._resource_reference(name)
+        label = kind.removeprefix("GM")
         if resource is None:
-            raise ValueError(f"{kind} resource not found: {name}")
+            raise ValueError(f"{label} not found: {name}")
         metadata = read_yy(self._inside_project(resource["path"]))
         if metadata.get("resourceType") != kind:
-            raise ValueError(f"{kind} resource not found: {name}")
+            raise ValueError(f"{label} not found: {name}")
         return resource, metadata
 
     def _room(self, room_name: str) -> tuple[Path, dict[str, Any]]:
-        room = self._resource_reference(room_name)
-        if room is None:
-            raise ValueError(f"Room not found: {room_name}")
+        room, metadata = self._typed_resource_data(room_name, "GMRoom")
         path = self._inside_project(room["path"])
-        metadata = read_yy(path)
-        if metadata.get("resourceType") != "GMRoom":
-            raise ValueError(f"Room not found: {room_name}")
         return path, metadata
 
     def set_room_background(self, room_name: str, sprite_name: str) -> dict[str, str]:
@@ -612,10 +613,7 @@ class GameMakerProject:
         layer_name: str = "Instances",
     ) -> dict[str, Any]:
         """Place an existing object on an instance layer."""
-        obj = self._resource_reference(object_name)
-        if (obj is None or read_yy(self._inside_project(obj["path"]))
-                .get("resourceType") != "GMObject"):
-            raise ValueError(f"Object not found: {object_name}")
+        obj = self._typed_resource(object_name, "GMObject")
         path, room = self._room(room_name)
         layer = next((item for item in room.get("layers", []) if item.get("name") == layer_name
                       and item.get("resourceType") == "GMRInstanceLayer"), None)

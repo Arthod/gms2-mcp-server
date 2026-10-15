@@ -93,6 +93,12 @@ def replace_sprite_frames(
 
 
 @server.tool()
+def resize_sprite(project_file: str, name: str, width: int, height: int) -> dict:
+    """Resize an existing sprite and its layers using crisp nearest-neighbor sampling."""
+    return GameMakerProject(project_file).resize_sprite(name, width, height)
+
+
+@server.tool()
 def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> dict:
     """Assign a sprite resource to a GameMaker object."""
     return GameMakerProject(project_file).set_object_sprite(object_name, sprite_name)

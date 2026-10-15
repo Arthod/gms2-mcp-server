@@ -14,7 +14,7 @@ python -m pip install -e .
 Configure an MCP client to launch `gms2-mcp` over stdio. Each tool takes an
 absolute path to the project's `.yyp` file. Available tools are
 `list_resources`, `get_resource`, `read_gml`, `replace_gml`, `create_script`, `set_script_code`, `create_object`,
-`create_room`, `set_start_room`, `set_room_background`, `create_sprite`, `replace_sprite_frames`,
+`create_room`, `set_start_room`, `set_room_background`, `create_sprite`, `replace_sprite_frames`, `resize_sprite`,
 `set_object_sprite`, `set_object_event`,
 `remove_object_event`, `list_instances`, `place_instance`, and `move_instance`.
 
@@ -39,6 +39,8 @@ drawn controls.
 use a populated room as a template while clearing its instances and background sprite.
 `set_start_room` moves an existing room to the front of the room order.
 `create_sprite` imports same-size PNG frames with a centered origin.
+`resize_sprite` changes an existing sprite's actual PNG and metadata dimensions
+with nearest-neighbor sampling, preserving frame IDs, layers, and alpha.
 `replace_sprite_frames` updates an existing sprite while preserving references to it.
 `set_room_background` stretches a sprite across a room's background layer.
 `set_object_event` creates or replaces Create, Step, Draw, and Draw GUI GML events.

@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 from .sprites import png_size, sprite_metadata
 
@@ -362,6 +365,71 @@ class GameMakerProject:
                 layer_path.rmdir()
         return {"name": name, "path": sprite["path"], "width": width,
                 "height": height, "frames": len(frame_ids), "origin": "center"}
+
+    def resize_sprite(self, name: str, width: int, height: int) -> dict[str, Any]:
+        """Resize every PNG frame and layer with nearest-neighbor sampling."""
+        if (type(width) is not int or type(height) is not int
+                or not (1 <= width <= 4096) or not (1 <= height <= 4096)):
+            raise ValueError("Sprite dimensions must be integers from 1 to 4096")
+        sprite = self._typed_resource(name, "GMSprite")
+        path = self._inside_project(sprite["path"])
+        data = read_yy(path)
+        old_width, old_height = data["width"], data["height"]
+        frame_ids = [frame["name"] for frame in data["frames"]]
+        layer_ids = [layer["name"] for layer in data["layers"]]
+        if not frame_ids or not layer_ids or any(
+            not re.fullmatch(r"[0-9a-fA-F-]{36}", value)
+            for value in frame_ids + layer_ids
+        ):
+            raise ValueError("Sprite frames or layers have invalid identifiers")
+
+        images: dict[Path, bytes] = {}
+        for frame_id in frame_ids:
+            sources = [path.parent / f"{frame_id}.png"] + [
+                path.parent / "layers" / frame_id / f"{layer_id}.png"
+                for layer_id in layer_ids
+            ]
+            for source in sources:
+                with Image.open(source) as image:
+                    if image.size != (old_width, old_height):
+                        raise ValueError(f"Sprite frame has unexpected size: {source}")
+                    output = BytesIO()
+                    image.resize((width, height), Image.Resampling.NEAREST).save(
+                        output, format="PNG"
+                    )
+                    images[source] = output.getvalue()
+
+        raw = path.read_bytes()
+        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+        metadata = raw[len(bom):].decode("utf-8")
+        numbers = {
+            "width": width, "height": height,
+            "seqWidth": float(width), "seqHeight": float(height),
+            "xorigin": round(data["sequence"]["xorigin"] * width / old_width),
+            "yorigin": round(data["sequence"]["yorigin"] * height / old_height),
+            "bbox_left": round(data["bbox_left"] * width / old_width),
+            "bbox_right": min(width - 1, round((data["bbox_right"] + 1)
+                                        * width / old_width) - 1),
+            "bbox_top": round(data["bbox_top"] * height / old_height),
+            "bbox_bottom": min(height - 1, round((data["bbox_bottom"] + 1)
+                                            * height / old_height) - 1),
+        }
+        for key, value in numbers.items():
+            pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?'
+            metadata, count = re.subn(pattern, lambda match: match[1] + str(value),
+                                      metadata)
+            if count != 1:
+                raise ValueError(f"Expected one {key} field in sprite metadata")
+
+        for target, content in images.items():
+            temporary = target.with_suffix(".png.tmp")
+            temporary.write_bytes(content)
+            temporary.replace(target)
+        temporary = path.with_suffix(".yy.tmp")
+        temporary.write_bytes(bom + metadata.encode("utf-8"))
+        temporary.replace(path)
+        return {"name": name, "width": width, "height": height,
+                "frames": len(frame_ids), "layers": len(layer_ids)}
 
     def set_object_sprite(self, object_name: str, sprite_name: str) -> dict[str, str]:
         """Assign an existing sprite to an existing object."""

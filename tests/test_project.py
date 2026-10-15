@@ -299,3 +299,36 @@ def test_import_centered_sprite_and_assign_to_object(tmp_path):
     assert project.get_resource("obj_player")["metadata"]["spriteId"]["name"] == "spr_player"
     assert not any((tmp_path / "sprites" / "spr_player" / f"{old_id}.png").exists()
                    for old_id in old_ids)
+
+
+def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "source.png"
+    image = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+    image.paste((255, 0, 0, 255), (2, 2, 4, 4))
+    image.save(source)
+    project.create_sprite("spr_small", [str(source)])
+    sprite = project.get_resource("spr_small")["metadata"]
+    frame = sprite["frames"][0]["name"]
+    layer = sprite["layers"][0]["name"]
+
+    result = project.resize_sprite("spr_small", 4, 4)
+    updated = project.get_resource("spr_small")["metadata"]
+    assert result["frames"] == result["layers"] == 1
+    assert updated["frames"][0]["name"] == frame
+    assert updated["layers"][0]["name"] == layer
+    assert (updated["width"], updated["height"]) == (4, 4)
+    assert (updated["sequence"]["xorigin"], updated["sequence"]["yorigin"]) == (2, 2)
+    frame_path = tmp_path / "sprites" / "spr_small" / f"{frame}.png"
+    layer_path = tmp_path / "sprites" / "spr_small" / "layers" / frame / f"{layer}.png"
+    with Image.open(frame_path) as resized:
+        assert resized.size == (4, 4)
+        assert resized.getpixel((1, 1)) == (255, 0, 0, 255)
+        assert resized.getpixel((0, 0))[3] == 0
+    assert frame_path.read_bytes() == layer_path.read_bytes()
+
+    with pytest.raises(ValueError, match="dimensions"):
+        project.resize_sprite("spr_small", 0, 4)
+    assert project.get_resource("spr_small")["metadata"]["width"] == 4

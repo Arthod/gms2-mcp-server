@@ -4,10 +4,10 @@ version = "0.1.0"
 description = "MCP tools for inspecting and editing GameMaker projects"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["mcp>=2,<3"]
+dependencies = ["mcp>=2,<3", "Pillow>=10"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "Pillow>=10"]
+dev = ["pytest>=8"]
 
 [project.scripts]
 gms2-mcp = "gms2_mcp.server:main"

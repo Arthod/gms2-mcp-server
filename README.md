@@ -24,6 +24,10 @@ Create, Step, Draw, and Draw GUI event code. `place_instance` requires an existi
 layer in the target room.
 `create_script` adds a reusable GML script asset, and `set_script_code` replaces
 the source of an existing script.
+For shared GUI helpers, create a script and call its functions from an object's
+Draw GUI event using `set_object_event`. Read pointer coordinates in GUI space
+with `device_mouse_x_to_gui` and `device_mouse_y_to_gui` so hover regions match
+drawn controls.
 `create_room` copies a room's settings and layers. Set `layout_only=true` to
 use a populated room as a template while clearing its instances and background sprite.
 `set_start_room` moves an existing room to the front of the room order.

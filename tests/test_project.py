@@ -68,6 +68,11 @@ def test_create_object_and_place_instance(tmp_path):
     assert not (tmp_path / "objects" / "obj_gladiator" / "Draw_0.gml").exists()
     assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0]
 
+    project.set_object_event("obj_gladiator", "Draw", "draw_self();\n")
+    project.set_object_event("obj_gladiator", "Draw", "draw_text(x, y, \"HP\");\n")
+    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8]
+    assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == 'draw_text(x, y, "HP");\n'
+
     placed = project.place_instance("Room1", "obj_gladiator", 32, 48)
     assert project.list_instances("Room1")[0]["name"] == placed["name"]
     project.move_instance("Room1", placed["name"], 64, 96)

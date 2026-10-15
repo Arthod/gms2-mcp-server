@@ -273,16 +273,22 @@ class GameMakerProject:
         return {"object": object_name, "sprite": sprite_name}
 
     def set_object_event(self, object_name: str, event_name: str, code: str) -> dict[str, str]:
-        """Replace Create or Step GML for an existing object."""
-        if event_name not in {"Create", "Step"}:
-            raise ValueError("Supported editable events: Create, Step")
+        """Create or replace an object's Create, Step, or Draw event."""
+        event_types = {"Create": 0, "Step": 3, "Draw": 8}
+        if event_name not in event_types:
+            raise ValueError("Supported editable events: Create, Step, Draw")
         obj = self._typed_resource(object_name, "GMObject")
         path = self._inside_project(obj["path"])
         metadata = read_yy(path)
-        event_type = {"Create": 0, "Step": 3}[event_name]
+        event_type = event_types[event_name]
         if not any(event.get("eventType") == event_type and event.get("eventNum") == 0
                    for event in metadata.get("eventList", [])):
-            raise ValueError(f"Object has no {event_name} event: {object_name}")
+            metadata.setdefault("eventList", []).append({
+                "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
+                "eventNum": 0, "eventType": event_type, "isDnD": False,
+                "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
+            })
+            _write_yy(path, metadata)
         (path.parent / f"{event_name}_0.gml").write_text(code, encoding="utf-8")
         return {"object": object_name, "event": event_name}
 

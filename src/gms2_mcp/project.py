@@ -7,6 +7,7 @@ import re
 import tempfile
 import uuid
 from io import BytesIO
+from itertools import islice
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -88,15 +89,17 @@ def _write_yy(path: Path, data: dict[str, Any]) -> None:
     _atomic_write(path, content)
 
 
-def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int = 0) -> None:
-    """Append to a GameMaker array while retaining the file's layout."""
-    raw = path.read_bytes()
-    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-    source = raw[len(bom):].decode("utf-8")
-    matches = list(re.finditer(rf'"{re.escape(key)}"\s*:\s*\[', source))
-    if occurrence >= len(matches):
+def _append_yy_array_source(
+    source: str, path: Path, key: str, item: dict[str, Any], occurrence: int,
+) -> str:
+    """Stage an array append without changing the metadata file."""
+    if occurrence < 0:
+        raise ValueError("Array occurrence must not be negative")
+    matches = re.finditer(rf'"{re.escape(key)}"\s*:\s*\[', source)
+    match = next(islice(matches, occurrence, None), None)
+    if match is None:
         raise ValueError(f"Missing {key} array in {path}")
-    opening = matches[occurrence].end() - 1
+    opening = match.end() - 1
     depth = 1
     in_string = escaped = False
     closing = -1
@@ -134,11 +137,26 @@ def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int
             last_item_end = opening + 1 + len(body.rstrip())
             prefix = source[:last_item_end] + "," + source[last_item_end:line_start]
         insertion = closing_indent + "  " + encoded + "," + newline
-        updated = prefix + insertion + source[line_start:]
-    else:
-        comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
-        updated = source[:closing] + comma + encoded + "," + source[closing:]
-    _atomic_write(path, bom + updated.encode("utf-8"))
+        return prefix + insertion + source[line_start:]
+    comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
+    return source[:closing] + comma + encoded + "," + source[closing:]
+
+
+def _append_yy_arrays(
+    path: Path, edits: list[tuple[str, dict[str, Any], int]],
+) -> None:
+    """Append one or more arrays with one read and one atomic write."""
+    raw = path.read_bytes()
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    source = raw[len(bom):].decode("utf-8")
+    for key, item, occurrence in edits:
+        source = _append_yy_array_source(source, path, key, item, occurrence)
+    _atomic_write(path, bom + source.encode("utf-8"))
+
+
+def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int = 0) -> None:
+    """Append to a GameMaker array while retaining the file's layout."""
+    _append_yy_arrays(path, [(key, item, occurrence)])
 
 
 def _resource_name(name: str) -> str:
@@ -261,17 +279,17 @@ class GameMakerProject:
                     yield reference
 
     def _resource_reference(self, name: str) -> dict[str, str] | None:
-        matches = []
+        found = None
         for reference in self._resource_references():
             if reference.get("name") == name:
                 path = reference.get("path")
                 if not isinstance(path, str):
                     raise ValueError(f"Resource has no path: {name}")
                 self._inside_project(path)
-                matches.append({"name": name, "path": path})
-        if len(matches) > 1:
-            raise ValueError(f"More than one resource is named {name}")
-        return matches[0] if matches else None
+                if found is not None:
+                    raise ValueError(f"More than one resource is named {name}")
+                found = {"name": name, "path": path}
+        return found
 
     def _new_resource_directory(self, name: str, folder: str) -> Path:
         _resource_name(name)
@@ -685,8 +703,10 @@ class GameMakerProject:
         relative_path = f"rooms/{name}/{name}.yy"
         path.mkdir(parents=True)
         _write_yy(path / f"{name}.yy", template)
-        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
-        _append_yy_array(self.file, "RoomOrderNodes", {"roomId": {"name": name, "path": relative_path}})
+        _append_yy_arrays(self.file, [
+            ("resources", {"id": {"name": name, "path": relative_path}}, 0),
+            ("RoomOrderNodes", {"roomId": {"name": name, "path": relative_path}}, 0),
+        ])
         return {"name": name, "path": relative_path}
 
     def set_start_room(self, room_name: str) -> dict[str, str]:
@@ -739,10 +759,12 @@ class GameMakerProject:
             item.get("resourceType") == "GMRInstanceLayer"
             for item in room["layers"][:room["layers"].index(layer)]
         )
-        _append_yy_array(path, "instances", instance, layer_index)
-        _append_yy_array(path, "instanceCreationOrder", {
-            "name": name, "path": str(path.relative_to(self.root)).replace("\\", "/")
-        })
+        _append_yy_arrays(path, [
+            ("instances", instance, layer_index),
+            ("instanceCreationOrder", {
+                "name": name, "path": str(path.relative_to(self.root)).replace("\\", "/")
+            }, 0),
+        ])
         return {"name": name, "object": object_name, "room": room_name, "layer": layer_name, "x": x, "y": y}
 
     def move_instance(self, room_name: str, instance_name: str, x: float, y: float) -> dict[str, Any]:

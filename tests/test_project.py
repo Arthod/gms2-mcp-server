@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from gms2_mcp.project import GameMakerProject, read_yy
+from gms2_mcp.project import GameMakerProject, _append_yy_arrays, read_yy
 
 
 def make_project(tmp_path):
@@ -262,8 +262,11 @@ def test_appends_to_formatted_room_without_trailing_commas(tmp_path):
     (room_dir / "Room1.yy").write_text(json.dumps({
         "resourceType": "GMRoom",
         "instanceCreationOrder": [{"name": "existing"}],
-        "layers": [{"name": "Instances", "resourceType": "GMRInstanceLayer",
-                    "instances": [{"name": "existing"}]}],
+        "layers": [
+            {"name": "Other", "resourceType": "GMRInstanceLayer", "instances": []},
+            {"name": "Instances", "resourceType": "GMRInstanceLayer",
+             "instances": [{"name": "existing"}]},
+        ],
     }, indent=2), encoding="utf-8")
     data = read_yy(project_file)
     data["resources"].append({"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}})
@@ -273,7 +276,27 @@ def test_appends_to_formatted_room_without_trailing_commas(tmp_path):
     project.place_instance("Room1", "obj_player", 10, 20)
     room = read_yy(room_dir / "Room1.yy")
     assert len(room["instanceCreationOrder"]) == 2
-    assert len(room["layers"][0]["instances"]) == 2
+    assert room["layers"][0]["instances"] == []
+    assert len(room["layers"][1]["instances"]) == 2
+
+
+def test_array_appends_stage_all_edits_before_writing(tmp_path):
+    path = tmp_path / "demo.yyp"
+    path.write_bytes(b'\xef\xbb\xbf{"resources":[],"RoomOrderNodes":[]}')
+    edits = [
+        ("resources", {"id": {"name": "Room1"}}, 0),
+        ("RoomOrderNodes", {"roomId": {"name": "Room1"}}, 0),
+    ]
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Missing nonexistent array"):
+        _append_yy_arrays(path, [edits[0], ("nonexistent", {}, 0)])
+    assert path.read_bytes() == original
+
+    _append_yy_arrays(path, edits)
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf")
+    data = read_yy(path)
+    assert data["resources"][0]["id"]["name"] == "Room1"
+    assert data["RoomOrderNodes"][0]["roomId"]["name"] == "Room1"
 
 
 def test_create_room_from_empty_template(tmp_path):

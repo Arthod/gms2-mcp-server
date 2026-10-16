@@ -73,12 +73,15 @@ def test_rename_resources_rejects_collisions_without_changes(tmp_path):
     assert (tmp_path / "objects/obj_player/obj_player.yy").is_file()
 
 
-def test_organize_sprites_creates_nested_groups_without_moving_images(tmp_path):
+def test_asset_group_primitives_keep_sprite_images_in_place(tmp_path):
     from PIL import Image
 
     project_file = make_project(tmp_path)
     data = read_yy(project_file)
-    data["Folders"] = [{"folderPath": "folders/Sprites.yy", "name": "Sprites"}]
+    data["Folders"] = [
+        {"folderPath": "folders/Sprites.yy", "name": "Sprites"},
+        {"folderPath": "folders/Objects.yy", "name": "Objects"},
+    ]
     project_file.write_text(json.dumps(data), encoding="utf-8")
     order_file = project_file.with_suffix(".resource_order")
     order_file.write_text('{"FolderOrderSettings":['
@@ -90,30 +93,53 @@ def test_organize_sprites_creates_nested_groups_without_moving_images(tmp_path):
     project.create_sprite("spr_hero", [str(image)])
     project.create_sprite("spr_rival", [str(image)])
     original_pngs = sorted((tmp_path / "sprites").rglob("*.png"))
-    groups = {"spr_hero": "Characters/Fighters/Body",
-              "spr_rival": "Characters/Fighters/Body"}
-
-    assert project.organize_sprites(groups, dry_run=True) == {
-        "sprites": 2, "groups_created": 3, "dry_run": True}
-    assert len(read_yy(project_file)["Folders"]) == 1
-    assert project.organize_sprites(groups)["groups_created"] == 3
-    assert len(read_yy(project_file)["Folders"]) == 4
+    assert project.list_asset_groups() == [
+        {"name": "Objects", "path": "folders/Objects.yy"},
+        {"name": "Sprites", "path": "folders/Sprites.yy"},
+    ]
+    characters = project.create_asset_group("folders/Sprites.yy", "Characters")
+    fighters = project.create_asset_group(characters["path"], "Fighters")
+    body = project.create_asset_group(fighters["path"], "Body")
+    assert project.move_resource_to_group("spr_hero", body["path"]) == {
+        "resource": "spr_hero", "group": body["path"]}
+    project.move_resource_to_group("spr_rival", body["path"])
+    assert len(read_yy(project_file)["Folders"]) == 5
     assert len(read_yy(order_file)["FolderOrderSettings"]) == 4
     assert project.get_resource("spr_hero")["metadata"]["parent"] == {
         "name": "Body", "path": "folders/Sprites/Characters/Fighters/Body.yy"}
     assert sorted((tmp_path / "sprites").rglob("*.png")) == original_pngs
     assert project.validate_project()["issues"] == []
-    assert project.organize_sprites(groups, dry_run=True)["groups_created"] == 0
+    with pytest.raises(ValueError, match="contains resources"):
+        project.delete_empty_asset_group(body["path"])
+    with pytest.raises(ValueError, match="child groups"):
+        project.delete_empty_asset_group(fighters["path"])
+    with pytest.raises(ValueError, match="resource type"):
+        project.move_resource_to_group("spr_hero", "folders/Objects.yy")
+    project.move_resource_to_group("spr_hero", "folders/Sprites.yy")
+    project.move_resource_to_group("spr_rival", "folders/Sprites.yy")
+    assert project.delete_empty_asset_group(body["path"]) == {"path": body["path"]}
+    assert len(read_yy(project_file)["Folders"]) == 4
+    assert len(read_yy(order_file)["FolderOrderSettings"]) == 3
 
 
-def test_organize_sprites_rejects_invalid_group_before_writing(tmp_path):
+def test_asset_group_primitives_reject_invalid_changes(tmp_path):
     project_file = make_project(tmp_path)
     data = read_yy(project_file)
-    data["Folders"] = [{"folderPath": "folders/Sprites.yy", "name": "Sprites"}]
+    data["Folders"] = [
+        {"folderPath": "folders/Sprites.yy", "name": "Sprites"},
+        {"folderPath": "folders/Objects.yy", "name": "Objects"},
+    ]
     project_file.write_text(json.dumps(data), encoding="utf-8")
     original = project_file.read_bytes()
-    with pytest.raises(ValueError, match="Invalid sprite group path"):
-        GameMakerProject(project_file).organize_sprites({"obj_player": "../Outside"})
+    project = GameMakerProject(project_file)
+    with pytest.raises(ValueError, match="Invalid asset group name"):
+        project.create_asset_group("folders/Sprites.yy", "../Outside")
+    with pytest.raises(ValueError, match="not found"):
+        project.move_resource_to_group("obj_player", "folders/Sprites/Outside.yy")
+    with pytest.raises(ValueError, match="no valid Asset Browser parent"):
+        project.move_resource_to_group("obj_player", "folders/Sprites.yy")
+    with pytest.raises(ValueError, match="top-level"):
+        project.delete_empty_asset_group("folders/Sprites.yy")
     assert project_file.read_bytes() == original
 
 

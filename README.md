@@ -38,7 +38,7 @@ Every tool takes `project_file`: an absolute path to an existing `.yyp` file, fo
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `create_sprites_from_regions`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `resize_sprite` | Import PNG frames or atlas regions, inspect dimensions, set a pixel origin, or update frames. |
 | Objects | `create_object`, `set_object_sprite`, `set_object_event`, `remove_object_event` | Create objects and edit Create, Step, Draw, or Draw GUI code. Removal currently supports Draw and Draw GUI. |
 | Resource names | `rename_resources` | Batch rename sprites and objects, updating project references, metadata, and literal GML identifiers. Supports `dry_run`; dynamically constructed names require a manual code update. |
-| Asset groups | `organize_sprites` | Place sprites into nested Asset Browser groups beneath Sprites, creating groups as needed. Supports `dry_run` and leaves PNG resource paths unchanged. |
+| Asset groups | `list_asset_groups`, `create_asset_group`, `move_resource_to_group`, `delete_empty_asset_group` | Inspect groups, create one child group, move one resource to an existing group, or remove an empty group. Resource files stay in place. |
 | Rooms | `create_room`, `set_start_room`, `set_room_background`, `list_instances`, `place_instance`, `move_instance` | Clone a room, change launch order/background, and manage instance positions. |
 
 Tools are annotated as read or write operations for MCP clients. These hints describe effects; they are not an access-control boundary.
@@ -58,6 +58,7 @@ Tools are annotated as read or write operations for MCP clients. These hints des
 - `create_sprite_from_region` crops one atlas rectangle (`left`, `top`, `width`, `height`) into an independent sprite. It accepts the same optional trimming and target dimensions as other sprite imports.
   - `create_sprites_from_regions` imports several named rectangles from one atlas with one source read. Pass `regions` as objects containing `name`, `left`, `top`, `width`, and `height`; add paired `origin_x` and `origin_y` in final sprite pixels for custom pivots. It validates the entire list before adding sprites and accepts the same optional trimming and target dimensions. Custom origins with trimming require explicit target dimensions.
 - `set_sprite_origin` uses native pixel coordinates. `resize_sprite` changes both PNG and metadata dimensions. `replace_sprite_frames` preserves the sprite resource name and custom origin (scaled if dimensions change), but replaces its frame IDs.
+- Asset group paths use GameMaker's `folders/...yy` form. Call `list_asset_groups` first, then `create_asset_group` with an existing parent path and one group name. `move_resource_to_group` requires an existing group under the resource's own top-level category. It changes Asset Browser metadata, not PNG or resource file paths.
 - `create_room` clones an existing room's settings and currently accepts only instance and background layers. `layout_only=true` clears instances and background sprites in the copy. `place_instance` requires an existing instance layer, defaulting to `Instances`.
 - `validate_project` checks resource metadata references, script GML, supported object-event GML, and sprite frame/layer PNG dimensions. It reports issues without changing files.
 

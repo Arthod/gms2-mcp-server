@@ -40,12 +40,28 @@ def rename_resources(
     return GameMakerProject(project_file).rename_resources(renames, dry_run)
 
 
+@server.tool(annotations=READ_ONLY)
+def list_asset_groups(project_file: str) -> list[dict[str, str]]:
+    """List Asset Browser groups with their exact folder paths."""
+    return GameMakerProject(project_file).list_asset_groups()
+
+
+@server.tool(annotations=WRITE)
+def create_asset_group(project_file: str, parent: str, name: str) -> dict:
+    """Create one group below an existing group, using its exact folder path."""
+    return GameMakerProject(project_file).create_asset_group(parent, name)
+
+
 @server.tool(annotations=REPLACE)
-def organize_sprites(
-    project_file: str, assignments: dict[str, str], dry_run: bool = False
-) -> dict:
-    """Group sprites in the GameMaker Asset Browser using paths below Sprites."""
-    return GameMakerProject(project_file).organize_sprites(assignments, dry_run)
+def move_resource_to_group(project_file: str, resource_name: str, group_path: str) -> dict:
+    """Move one resource to an existing group of the same resource type."""
+    return GameMakerProject(project_file).move_resource_to_group(resource_name, group_path)
+
+
+@server.tool(annotations=REPLACE)
+def delete_empty_asset_group(project_file: str, path: str) -> dict:
+    """Delete one group after checking that no resources or groups use it."""
+    return GameMakerProject(project_file).delete_empty_asset_group(path)
 
 
 @server.tool(annotations=READ_ONLY)

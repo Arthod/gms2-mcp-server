@@ -176,6 +176,35 @@ def _append_yy_array_source(
     return source[:closing] + comma + encoded + "," + source[closing:]
 
 
+def _remove_yy_array_entry_source(source: str, field: str, value: str) -> str:
+    """Remove one flat metadata object while preserving surrounding project formatting."""
+    marker = f'"{field}"\\s*:\\s*{re.escape(json.dumps(value))}'
+    matches = list(re.finditer(marker, source))
+    if len(matches) != 1:
+        raise ValueError(f"Expected one {field} entry for {value}")
+    start = source.rfind("{", 0, matches[0].start())
+    end = source.find("}", matches[0].end()) + 1
+    if start < 0 or end == 0:
+        raise ValueError(f"Malformed {field} entry for {value}")
+    line_start = source.rfind("\n", 0, start) + 1
+    if not source[line_start:start].strip():
+        start = line_start
+    trailing = re.match(r"[ \t]*,", source[end:])
+    if trailing:
+        end += trailing.end()
+    else:
+        prefix = source[:start].rstrip()
+        if prefix.endswith(","):
+            comma = source.rfind(",", 0, start)
+            source = source[:comma] + source[comma + 1:]
+            start -= 1
+            end -= 1
+    newline = re.match(r"\r?\n", source[end:])
+    if newline:
+        end += newline.end()
+    return source[:start] + source[end:]
+
+
 def _append_yy_arrays(
     path: Path, edits: list[tuple[str, dict[str, Any], int]],
 ) -> None:
@@ -515,74 +544,106 @@ class GameMakerProject:
             raise
         return result
 
-    def organize_sprites(self, assignments: dict[str, str], dry_run: bool = False) -> dict:
-        """Place sprites in nested Asset Browser groups beneath Sprites."""
-        if not isinstance(assignments, dict) or not assignments:
-            raise ValueError("Provide sprite names mapped to group paths")
-        project = read_yy(self.file)
-        folders = project.get("Folders", [])
-        known = {folder["folderPath"] for folder in folders}
-        if "folders/Sprites.yy" not in known:
-            raise ValueError("Project has no Sprites asset group")
+    def list_asset_groups(self) -> list[dict[str, str]]:
+        """List Asset Browser groups by their exact GameMaker folder paths."""
+        return sorted(
+            ({"name": folder["name"], "path": folder["folderPath"]}
+             for folder in read_yy(self.file).get("Folders", [])),
+            key=lambda folder: folder["path"],
+        )
 
-        groups: set[str] = set()
-        sprites: dict[Path, dict[str, Any]] = {}
-        for name, group in assignments.items():
-            if not isinstance(group, str) or not group:
-                raise ValueError(f"Invalid group for {name}")
-            parts = group.split("/")
-            if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_ ]*", part)
-                   for part in parts):
-                raise ValueError(f"Invalid sprite group path: {group}")
-            reference, data = self._typed_resource_data(name, "GMSprite")
-            sprites[self._inside_project(reference["path"])] = data
-            for depth in range(1, len(parts) + 1):
-                groups.add("folders/Sprites/" + "/".join(parts[:depth]) + ".yy")
-            data["parent"] = {"name": parts[-1],
-                              "path": "folders/Sprites/" + group + ".yy"}
+    def _asset_group(self, path: str) -> dict[str, Any]:
+        if not isinstance(path, str) or not re.fullmatch(
+            r"folders/[A-Za-z][A-Za-z0-9_ ]*(?:/[A-Za-z][A-Za-z0-9_ ]*)*\.yy", path
+        ):
+            raise ValueError(f"Invalid asset group path: {path}")
+        for folder in read_yy(self.file).get("Folders", []):
+            if folder.get("folderPath") == path:
+                return folder
+        raise ValueError(f"Asset group not found: {path}")
 
-        additions = sorted(groups - known, key=lambda path: (path.count("/"), path))
-        for path in additions:
-            parent = path.rsplit("/", 1)[0] + ".yy"
-            if parent not in known and parent not in additions:
-                raise ValueError(f"Missing parent group for {path}")
-        result = {"sprites": len(sprites), "groups_created": len(additions),
-                  "dry_run": dry_run}
-        if dry_run:
-            return result
+    def create_asset_group(self, parent: str, name: str) -> dict[str, str]:
+        """Create one child group beneath an existing Asset Browser group."""
+        self._asset_group(parent)
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_ ]*", name):
+            raise ValueError(f"Invalid asset group name: {name}")
+        path = parent.removesuffix(".yy") + "/" + name + ".yy"
+        if any(group["path"] == path for group in self.list_asset_groups()):
+            raise ValueError(f"Asset group already exists: {path}")
+        folder = {"$GMFolder": "", "%Name": name, "folderPath": path,
+                  "name": name, "resourceType": "GMFolder", "resourceVersion": "2.0"}
+        changes: dict[Path, bytes] = {}
+        raw = self.file.read_bytes()
+        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+        source = _append_yy_array_source(raw[len(bom):].decode("utf-8"), self.file,
+                                         "Folders", folder, 0)
+        changes[self.file] = bom + source.encode("utf-8")
 
-        project_raw = self.file.read_bytes()
-        project_bom = b"\xef\xbb\xbf" if project_raw.startswith(b"\xef\xbb\xbf") else b""
-        source = project_raw[len(project_bom):].decode("utf-8")
         order_file = self.file.with_suffix(".resource_order")
-        order_raw = order_file.read_bytes() if order_file.exists() else None
-        order_bom = (b"\xef\xbb\xbf" if order_raw and order_raw.startswith(b"\xef\xbb\xbf")
-                     else b"")
-        order_source = order_raw[len(order_bom):].decode("utf-8") if order_raw else None
-        order_entries = read_yy(order_file).get("FolderOrderSettings", []) if order_source else []
-        for path in additions:
-            name = Path(path).stem
-            folder = {"$GMFolder": "", "%Name": name, "folderPath": path,
-                      "name": name, "resourceType": "GMFolder",
-                      "resourceVersion": "2.0"}
-            source = _append_yy_array_source(source, self.file, "Folders", folder, 0)
-            if order_source is not None:
-                parent = path.rsplit("/", 1)[0]
-                sibling_orders = [item["order"] for item in order_entries
-                                  if item["path"].rsplit("/", 1)[0] == parent]
-                order = max(sibling_orders, default=0) + 1
-                entry = {"name": name, "order": order, "path": path}
-                order_entries.append(entry)
-                order_source = _append_yy_array_source(
-                    order_source, order_file, "FolderOrderSettings", entry, 0)
-
-        changes = {self.file: project_bom + source.encode("utf-8")}
-        if order_source is not None:
-            changes[order_file] = order_bom + order_source.encode("utf-8")
-        for path, data in sprites.items():
-            changes[path] = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        if order_file.exists():
+            order_entries = read_yy(order_file).get("FolderOrderSettings", [])
+            siblings = [item["order"] for item in order_entries
+                        if item["path"].rsplit("/", 1)[0] == path.rsplit("/", 1)[0]]
+            entry = {"name": name, "order": max(siblings, default=0) + 1,
+                     "path": path}
+            raw = order_file.read_bytes()
+            bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+            source = _append_yy_array_source(raw[len(bom):].decode("utf-8"), order_file,
+                                             "FolderOrderSettings", entry, 0)
+            changes[order_file] = bom + source.encode("utf-8")
         _write_many(changes)
-        return result
+        return {"name": name, "path": path}
+
+    def move_resource_to_group(self, resource_name: str, group_path: str) -> dict[str, str]:
+        """Move one resource to an existing group of its resource type."""
+        group = self._asset_group(group_path)
+        resource = self._resource_reference(resource_name)
+        if resource is None:
+            raise ValueError(f"Resource not found: {resource_name}")
+        path = self._inside_project(resource["path"])
+        metadata = read_yy(path)
+        current = metadata.get("parent", {}).get("path", "")
+        parts = current.split("/")
+        if len(parts) < 2 or not parts[1]:
+            raise ValueError(f"Resource has no valid Asset Browser parent: {resource_name}")
+        root = "folders/" + parts[1]
+        if not root.endswith(".yy"):
+            root += ".yy"
+        if group_path != root and not group_path.startswith(root.removesuffix(".yy") + "/"):
+            raise ValueError(f"Group does not belong to resource type: {group_path}")
+        metadata["parent"] = {"name": group["name"], "path": group_path}
+        if current != group_path:
+            _write_yy(path, metadata)
+        return {"resource": resource_name, "group": group_path}
+
+    def delete_empty_asset_group(self, path: str) -> dict[str, str]:
+        """Remove a group only when it has no child groups or resources."""
+        self._asset_group(path)
+        if path.count("/") < 2:
+            raise ValueError("Cannot delete a top-level asset group")
+        if any(group["path"].startswith(path.removesuffix(".yy") + "/")
+               for group in self.list_asset_groups()):
+            raise ValueError(f"Asset group has child groups: {path}")
+        for resource in self._resource_references():
+            metadata = read_yy(self._inside_project(resource["path"]))
+            if metadata.get("parent", {}).get("path") == path:
+                raise ValueError(f"Asset group contains resources: {path}")
+        raw = self.file.read_bytes()
+        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+        source = _remove_yy_array_entry_source(raw[len(bom):].decode("utf-8"),
+                                               "folderPath", path)
+        changes = {self.file: bom + source.encode("utf-8")}
+        order_file = self.file.with_suffix(".resource_order")
+        if order_file.exists():
+            order = read_yy(order_file)
+            if any(item.get("path") == path for item in order.get("FolderOrderSettings", [])):
+                raw = order_file.read_bytes()
+                bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+                source = _remove_yy_array_entry_source(raw[len(bom):].decode("utf-8"),
+                                                       "path", path)
+                changes[order_file] = bom + source.encode("utf-8")
+        _write_many(changes)
+        return {"path": path}
 
     def inspect_sprite(self, name: str) -> dict[str, Any]:
         """Compare sprite metadata with PNG dimensions and visible pixel bounds."""

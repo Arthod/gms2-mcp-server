@@ -714,10 +714,18 @@ class GameMakerProject:
         self._room(room_name)
         project = read_yy(self.file)
         order = project.get("RoomOrderNodes", [])
-        matches = [node for node in order if node.get("roomId", {}).get("name") == room_name]
-        if len(matches) != 1:
+        selected = None
+        remaining = []
+        for node in order:
+            if node.get("roomId", {}).get("name") == room_name:
+                if selected is not None:
+                    raise ValueError(f"Room order entry not found or ambiguous: {room_name}")
+                selected = node
+            else:
+                remaining.append(node)
+        if selected is None:
             raise ValueError(f"Room order entry not found or ambiguous: {room_name}")
-        project["RoomOrderNodes"] = matches + [node for node in order if node is not matches[0]]
+        project["RoomOrderNodes"] = [selected, *remaining]
         _write_yy(self.file, project)
         return {"room": room_name}
 
@@ -739,8 +747,15 @@ class GameMakerProject:
         """Place an existing object on an instance layer."""
         obj = self._typed_resource(object_name, "GMObject")
         path, room = self._room(room_name)
-        layer = next((item for item in room.get("layers", []) if item.get("name") == layer_name
-                      and item.get("resourceType") == "GMRInstanceLayer"), None)
+        layer = None
+        layer_index = 0
+        for item in room.get("layers", []):
+            if item.get("resourceType") != "GMRInstanceLayer":
+                continue
+            if item.get("name") == layer_name:
+                layer = item
+                break
+            layer_index += 1
         if layer is None:
             raise ValueError(f"Instance layer not found: {layer_name}")
         name = f"inst_{uuid.uuid4().hex[:8].upper()}"
@@ -755,10 +770,6 @@ class GameMakerProject:
             "resourceVersion": "2.0", "rotation": 0.0,
             "scaleX": 1.0, "scaleY": 1.0, "x": x, "y": y,
         }
-        layer_index = sum(
-            item.get("resourceType") == "GMRInstanceLayer"
-            for item in room["layers"][:room["layers"].index(layer)]
-        )
         _append_yy_arrays(path, [
             ("instances", instance, layer_index),
             ("instanceCreationOrder", {

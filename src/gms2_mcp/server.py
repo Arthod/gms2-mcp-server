@@ -17,6 +17,12 @@ def list_resources(project_file: str, resource_type: str | None = None) -> list[
 
 
 @server.tool()
+def validate_project(project_file: str) -> dict:
+    """Find missing resource metadata and inconsistent sprite PNG files."""
+    return GameMakerProject(project_file).validate_project()
+
+
+@server.tool()
 def get_resource(project_file: str, name: str) -> dict:
     """Get the metadata for a named GameMaker resource."""
     return GameMakerProject(project_file).get_resource(name)

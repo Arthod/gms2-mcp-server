@@ -31,6 +31,32 @@ def test_lists_and_reads_resources(tmp_path):
     assert project.read_gml("objects/obj_player/Create_0.gml") == "speed = 4;\n"
 
 
+def test_validate_project_reports_missing_and_mismatched_sprite_files(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "source.png"
+    Image.new("RGBA", (4, 4), "red").save(source)
+    project.create_sprite("spr_test", [str(source)])
+    assert project.validate_project() == {"resources": 2, "sprites": 1, "issues": []}
+
+    sprite_dir = tmp_path / "sprites" / "spr_test"
+    frame = next(sprite_dir.glob("*.png"))
+    Image.new("RGBA", (2, 2), "red").save(frame)
+    result = project.validate_project()
+    assert len(result["issues"]) == 1
+    assert "PNG size" in result["issues"][0]["message"]
+
+    frame.unlink()
+    result = project.validate_project()
+    assert len(result["issues"]) == 1
+    assert "source.png" not in result["issues"][0]["path"]
+
+    (tmp_path / "objects" / "obj_player" / "obj_player.yy").unlink()
+    result = project.validate_project()
+    assert len(result["issues"]) == 2
+
+
 def test_named_lookup_reads_only_requested_resource(tmp_path, monkeypatch):
     import gms2_mcp.project as project_module
 

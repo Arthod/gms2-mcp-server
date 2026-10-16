@@ -13,7 +13,7 @@ python -m pip install -e .
 
 Configure an MCP client to launch `gms2-mcp` over stdio. Each tool takes an
 absolute path to the project's `.yyp` file. Available tools are
-`list_resources`, `get_resource`, `inspect_sprite`, `read_gml`, `replace_gml`, `replace_gml_batch`, `create_script`, `set_script_code`, `create_object`,
+`list_resources`, `validate_project`, `get_resource`, `inspect_sprite`, `read_gml`, `replace_gml`, `replace_gml_batch`, `create_script`, `set_script_code`, `create_object`,
 `create_room`, `set_start_room`, `set_room_background`, `create_sprite`, `create_sprite_from_sheet`,
 `replace_sprite_frames`, `resize_sprite`,
 `set_object_sprite`, `set_object_event`,
@@ -23,6 +23,8 @@ The server reads GameMaker metadata with trailing commas and rejects resource
 paths that escape the project directory. `create_object` supports optional
 Create, Step, Draw, and Draw GUI event code. `place_instance` requires an existing instance
 layer in the target room.
+`validate_project` checks every project resource reference, including sprite
+frame and layer PNG dimensions, and returns issues without changing files.
 `replace_gml` changes one exact snippet in a GML file and rejects missing or
 ambiguous matches, so small edits leave the rest of the file intact.
 `replace_gml_batch` validates every requested snippet before writing any file.

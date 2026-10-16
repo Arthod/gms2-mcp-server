@@ -314,6 +314,72 @@ class GameMakerProject:
                 result.append({"name": name, "type": str(kind), "path": relative_path})
         return sorted(result, key=lambda item: (item["type"], item["name"]))
 
+    def validate_project(self) -> dict[str, Any]:
+        """Report missing metadata and sprite images without changing the project."""
+        issues: list[dict[str, str]] = []
+        references = list(self._resource_references())
+        seen: set[str] = set()
+        sprites = 0
+        for reference in references:
+            name, relative = reference.get("name"), reference.get("path")
+            if not isinstance(name, str) or not isinstance(relative, str):
+                issues.append({"resource": str(name), "path": str(relative),
+                               "message": "Invalid resource reference"})
+                continue
+            if name in seen:
+                issues.append({"resource": name, "path": relative,
+                               "message": "Duplicate resource name"})
+            seen.add(name)
+            try:
+                path = self._inside_project(relative)
+                metadata = read_yy(path)
+            except ValueError as exc:
+                issues.append({"resource": name, "path": relative,
+                               "message": str(exc)})
+                continue
+            if metadata.get("name") != name:
+                issues.append({"resource": name, "path": relative,
+                               "message": "Metadata name differs from project reference"})
+            if metadata.get("resourceType") != "GMSprite":
+                continue
+            sprites += 1
+            size = (metadata.get("width"), metadata.get("height"))
+            layers = metadata.get("layers", [])
+            frames = metadata.get("frames", [])
+            if not isinstance(frames, list) or not frames:
+                issues.append({"resource": name, "path": relative,
+                               "message": "Sprite has no valid frame list"})
+                continue
+            if not isinstance(layers, list) or not layers:
+                issues.append({"resource": name, "path": relative,
+                               "message": "Sprite has no valid layer list"})
+                continue
+            for frame in frames:
+                frame_id = frame.get("name") if isinstance(frame, dict) else None
+                if not isinstance(frame_id, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", frame_id):
+                    issues.append({"resource": name, "path": relative,
+                                   "message": "Invalid sprite frame identifier"})
+                    continue
+                images = [path.parent / f"{frame_id}.png"]
+                for layer in layers:
+                    layer_id = layer.get("name") if isinstance(layer, dict) else None
+                    if isinstance(layer_id, str) and re.fullmatch(r"[0-9a-fA-F-]{36}", layer_id):
+                        images.append(path.parent / "layers" / frame_id / f"{layer_id}.png")
+                    else:
+                        issues.append({"resource": name, "path": relative,
+                                       "message": "Invalid sprite layer identifier"})
+                for image in images:
+                    try:
+                        actual = png_size(image)
+                    except (OSError, ValueError) as exc:
+                        issues.append({"resource": name, "path": str(image.relative_to(self.root)),
+                                       "message": str(exc)})
+                        continue
+                    if actual != size:
+                        issues.append({"resource": name, "path": str(image.relative_to(self.root)),
+                                       "message": f"PNG size {actual} differs from metadata {size}"})
+        return {"resources": len(references), "sprites": sprites, "issues": issues}
+
     def get_resource(self, name: str) -> dict[str, Any]:
         """Get the .yy metadata for exactly one named resource."""
         resource = self._resource_reference(name)

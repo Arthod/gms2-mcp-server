@@ -665,6 +665,9 @@ class GameMakerProject:
             raise ValueError("At least one sprite region is required")
         source = Path(image_path).expanduser().resolve()
         source_width, source_height = png_size(source)
+        _sprite_import_dimensions(
+            [], source_width, source_height, False, target_width, target_height
+        )
         names: set[str] = set()
         for region in regions:
             if not isinstance(region, dict) or set(region) != {

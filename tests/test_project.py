@@ -253,6 +253,11 @@ def test_create_sprites_from_regions_validates_before_import(tmp_path):
     with pytest.raises(ValueError, match="within the source"):
         project.create_sprites_from_regions(str(source), invalid)
     assert not (tmp_path / "sprites/spr_new").exists()
+    with pytest.raises(ValueError, match="Target dimensions"):
+        project.create_sprites_from_regions(
+            str(source), [invalid[0]], target_width=0, target_height=64
+        )
+    assert not (tmp_path / "sprites/spr_new").exists()
 
 
 def test_create_script(tmp_path):

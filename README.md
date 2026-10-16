@@ -55,7 +55,7 @@ Tools are annotated as read or write operations for MCP clients. These hints des
 - PNG frames in a `create_sprite` call must have the same size. New sprites use a centered origin. `target_width` and `target_height` resize with nearest-neighbor sampling; `trim_transparent` applies one shared crop across frames. `create_sprite_from_sheet` imports 1–32 cells in row-major order.
 - `create_sprite_from_region` crops one atlas rectangle (`left`, `top`, `width`, `height`) into an independent sprite. It accepts the same optional trimming and target dimensions as other sprite imports.
 - `create_sprites_from_regions` imports several named rectangles from one atlas with one source read. Pass `regions` as objects containing `name`, `left`, `top`, `width`, and `height`. It validates the entire list before adding sprites and accepts the same optional trimming and target dimensions.
-- `set_sprite_origin` uses native pixel coordinates. `resize_sprite` changes both PNG and metadata dimensions. `replace_sprite_frames` preserves the sprite resource name, but replaces its frame IDs.
+- `set_sprite_origin` uses native pixel coordinates. `resize_sprite` changes both PNG and metadata dimensions. `replace_sprite_frames` preserves the sprite resource name and custom origin (scaled if dimensions change), but replaces its frame IDs.
 - `create_room` clones an existing room's settings and currently accepts only instance and background layers. `layout_only=true` clears instances and background sprites in the copy. `place_instance` requires an existing instance layer, defaulting to `Instances`.
 - `validate_project` checks resource metadata references, script GML, supported object-event GML, and sprite frame/layer PNG dimensions. It reports issues without changing files.
 

@@ -718,6 +718,15 @@ class GameMakerProject:
             raise ValueError("Sprite contains an invalid frame or layer identifier")
         frame_ids = [str(uuid.uuid4()) for _ in sources]
         metadata = sprite_metadata(name, width, height, frame_ids, fps)
+        if old.get("origin") == 9:
+            old_sequence = old["sequence"]
+            metadata["origin"] = 9
+            for axis, old_size, new_size in (
+                ("xorigin", old["width"], width),
+                ("yorigin", old["height"], height),
+            ):
+                scaled = round(old_sequence[axis] * new_size / old_size)
+                metadata["sequence"][axis] = min(new_size - 1, max(0, scaled))
         layer_id = metadata["layers"][0]["name"]
 
         _write_sprite_frames(
@@ -733,7 +742,8 @@ class GameMakerProject:
             if layer_path.is_dir() and not any(layer_path.iterdir()):
                 layer_path.rmdir()
         return {"name": name, "path": sprite["path"], "width": width,
-                "height": height, "frames": len(frame_ids), "origin": "center"}
+                "height": height, "frames": len(frame_ids),
+                "origin": "custom" if metadata["origin"] == 9 else "center"}
 
     def resize_sprite(self, name: str, width: int, height: int) -> dict[str, Any]:
         """Resize every PNG frame and layer with nearest-neighbor sampling."""

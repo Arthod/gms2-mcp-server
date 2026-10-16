@@ -545,6 +545,24 @@ def test_import_centered_sprite_and_assign_to_object(tmp_path):
                    for old_id in old_ids)
 
 
+def test_replace_sprite_frames_preserves_custom_origin(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    Image.new("RGBA", (8, 12), (255, 0, 0, 255)).save(first)
+    Image.new("RGBA", (16, 24), (0, 0, 255, 255)).save(second)
+    project.create_sprite("spr_helmet", [str(first)])
+    project.set_sprite_origin("spr_helmet", 3, 10)
+
+    result = project.replace_sprite_frames("spr_helmet", [str(second)])
+    sprite = project.get_resource("spr_helmet")["metadata"]
+    assert result["origin"] == "custom"
+    assert sprite["origin"] == 9
+    assert (sprite["sequence"]["xorigin"], sprite["sequence"]["yorigin"]) == (6, 20)
+
+
 def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
     from PIL import Image
 

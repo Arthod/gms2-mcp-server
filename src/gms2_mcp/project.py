@@ -244,6 +244,12 @@ class GameMakerProject:
             raise ValueError(f"Resource path leaves project directory: {relative_path}")
         return path
 
+    def _gml_file(self, relative_path: str) -> Path:
+        path = self._inside_project(relative_path)
+        if path.suffix.lower() != ".gml" or not path.is_file():
+            raise ValueError(f"Expected an existing .gml file: {relative_path}")
+        return path
+
     def _resource_references(self) -> Iterator[dict[str, Any]]:
         resources = read_yy(self.file).get("resources", [])
         if not isinstance(resources, list):
@@ -267,8 +273,14 @@ class GameMakerProject:
             raise ValueError(f"More than one resource is named {name}")
         return matches[0] if matches else None
 
-    def _resource_exists(self, name: str) -> bool:
-        return self._resource_reference(name) is not None
+    def _new_resource_directory(self, name: str, folder: str) -> Path:
+        _resource_name(name)
+        if self._resource_reference(name) is not None:
+            raise ValueError(f"Resource already exists: {name}")
+        directory = self.root / folder / name
+        if directory.exists():
+            raise ValueError(f"Resource directory already exists: {directory}")
+        return directory
 
     def list_resources(self, resource_type: str | None = None) -> list[dict[str, str]]:
         """List project resources, optionally filtered by resourceType."""
@@ -314,25 +326,13 @@ class GameMakerProject:
 
     def read_gml(self, relative_path: str) -> str:
         """Read a GML file within the project."""
-        path = self._inside_project(relative_path)
-        if path.suffix.lower() != ".gml" or not path.is_file():
-            raise ValueError(f"Expected an existing .gml file: {relative_path}")
-        return path.read_text(encoding="utf-8-sig")
+        return self._gml_file(relative_path).read_text(encoding="utf-8-sig")
 
     def replace_gml(self, relative_path: str, old: str, new: str) -> dict[str, str]:
         """Replace one exact GML snippet, preserving its surrounding formatting."""
-        path = self._inside_project(relative_path)
-        if path.suffix.lower() != ".gml" or not path.is_file():
-            raise ValueError(f"Expected an existing .gml file: {relative_path}")
-        if not old:
-            raise ValueError("Old GML snippet must not be empty")
-        raw = path.read_bytes()
-        source = raw.decode("utf-8-sig")
-        count = source.count(old)
-        if count != 1:
-            raise ValueError(f"Expected one matching GML snippet; found {count}")
-        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-        _atomic_write(path, bom + source.replace(old, new, 1).encode("utf-8"))
+        self.replace_gml_batch([{
+            "relative_path": relative_path, "old": old, "new": new,
+        }])
         return {"path": relative_path}
 
     def replace_gml_batch(
@@ -345,9 +345,7 @@ class GameMakerProject:
         for edit in edits:
             relative_path = edit["relative_path"]
             old, new = edit["old"], edit["new"]
-            path = self._inside_project(relative_path)
-            if path.suffix.lower() != ".gml" or not path.is_file():
-                raise ValueError(f"Expected an existing .gml file: {relative_path}")
+            path = self._gml_file(relative_path)
             if not old:
                 raise ValueError("Old GML snippet must not be empty")
             if path not in staged:
@@ -368,12 +366,7 @@ class GameMakerProject:
 
     def create_script(self, name: str, code: str) -> dict[str, str]:
         """Create a script resource containing reusable GML functions."""
-        name = _resource_name(name)
-        if self._resource_exists(name):
-            raise ValueError(f"Resource already exists: {name}")
-        directory = self.root / "scripts" / name
-        if directory.exists():
-            raise ValueError(f"Script directory already exists: {directory}")
+        directory = self._new_resource_directory(name, "scripts")
         metadata = {
             "$GMScript": "v1", "%Name": name, "isCompatibility": False,
             "isDnD": False, "name": name,
@@ -400,15 +393,10 @@ class GameMakerProject:
         draw_code: str | None = None, draw_gui_code: str | None = None,
     ) -> dict[str, str]:
         """Create an object with optional Create, Step, Draw, and Draw GUI events."""
-        name = _resource_name(name)
-        if self._resource_exists(name):
-            raise ValueError(f"Resource already exists: {name}")
+        path = self._new_resource_directory(name, "objects")
         sprite = None
         if sprite_name is not None:
             sprite = self._typed_resource(sprite_name, "GMSprite")
-        path = self.root / "objects" / name
-        if path.exists():
-            raise ValueError(f"Object directory already exists: {path}")
 
         event_code = {
             "Create": create_code, "Step": step_code,
@@ -450,17 +438,11 @@ class GameMakerProject:
         trim_transparent: bool = False,
     ) -> dict[str, Any]:
         """Import same-size PNG frames as a centered sprite."""
-        name = _resource_name(name)
-        if self._resource_exists(name):
-            raise ValueError(f"Resource already exists: {name}")
+        directory = self._new_resource_directory(name, "sprites")
         sources, width, height = _sprite_inputs(image_paths, fps)
         width, height, target_size, crop_bounds = _sprite_import_dimensions(
             sources, width, height, trim_transparent, target_width, target_height
         )
-        directory = self.root / "sprites" / name
-        if directory.exists():
-            raise ValueError(f"Sprite directory already exists: {directory}")
-
         frame_ids = [str(uuid.uuid4()) for _ in sources]
         metadata = sprite_metadata(name, width, height, frame_ids, fps)
         layer_id = metadata["layers"][0]["name"]
@@ -676,9 +658,7 @@ class GameMakerProject:
         self, name: str, template_room_name: str, layout_only: bool = False,
     ) -> dict[str, str]:
         """Create a room from another room's settings and supported layers."""
-        name = _resource_name(name)
-        if self._resource_exists(name):
-            raise ValueError(f"Resource already exists: {name}")
+        path = self._new_resource_directory(name, "rooms")
         _, template = self._room(template_room_name)
         if template.get("creationCodeFile"):
             raise ValueError("Template room must have no creation code")
@@ -700,9 +680,6 @@ class GameMakerProject:
                 else:
                     layer["spriteId"] = None
 
-        path = self.root / "rooms" / name
-        if path.exists():
-            raise ValueError(f"Room directory already exists: {path}")
         template["name"] = name
         template["%Name"] = name
         relative_path = f"rooms/{name}/{name}.yy"

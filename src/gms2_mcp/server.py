@@ -219,14 +219,20 @@ def create_sprites_from_regions(
 
 @server.tool(annotations=REPLACE)
 def replace_sprite_frames(
-    project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
+    project_file: str, name: str, image_paths: list[str],
     trim_transparent: bool = False,
     target_width: int | None = None, target_height: int | None = None,
 ) -> dict:
-    """Replace an existing sprite's PNG frames while preserving its resource name."""
+    """Replace a sprite's PNG frames while preserving playback and other settings."""
     return GameMakerProject(project_file).replace_sprite_frames(
-        name, image_paths, fps, trim_transparent, target_width, target_height
+        name, image_paths, trim_transparent, target_width, target_height
     )
+
+
+@server.tool(annotations=REPLACE)
+def set_sprite_playback_speed(project_file: str, name: str, fps: float) -> dict:
+    """Set one sprite's frames-per-second playback speed."""
+    return GameMakerProject(project_file).set_sprite_playback_speed(name, fps)
 
 
 @server.tool(annotations=REPLACE)

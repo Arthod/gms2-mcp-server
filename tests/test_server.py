@@ -16,7 +16,7 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 35
+            assert len(discovered) == 36
             assert discovered["list_resources"].annotations.read_only_hint is True
             assert discovered["replace_gml"].annotations.destructive_hint is True
             assert discovered["rename_resources"].annotations.destructive_hint is True
@@ -27,6 +27,7 @@ def test_list_resources_over_mcp(tmp_path):
             assert discovered["move_resource_to_group"].annotations.destructive_hint is True
             assert discovered["delete_empty_asset_group"].annotations.destructive_hint is True
             assert discovered["set_room_background_properties"].annotations.destructive_hint is True
+            assert discovered["set_sprite_playback_speed"].annotations.destructive_hint is True
             result = await client.call_tool(
                 "list_resources", {"project_file": str(project_file)}
             )

@@ -699,13 +699,25 @@ def test_import_centered_sprite_and_assign_to_object(tmp_path):
     assert project.get_resource("obj_player")["metadata"]["spriteId"]["name"] == "spr_player"
 
     old_ids = [frame["name"] for frame in sprite["frames"]]
+    old_layer = sprite["layers"][0]["name"]
+    sprite["edgeFiltering"] = True
+    sprite["bboxMode"] = 2
+    (tmp_path / "sprites/spr_player/spr_player.yy").write_text(
+        json.dumps(sprite), encoding="utf-8"
+    )
     replacement = tmp_path / "replacement.png"
     Image.new("RGBA", (48, 48), (0, 0, 255, 255)).save(replacement)
-    project.replace_sprite_frames("spr_player", [str(replacement)], fps=6)
+    project.replace_sprite_frames("spr_player", [str(replacement)])
     updated = project.get_resource("spr_player")["metadata"]
     assert updated["width"] == updated["height"] == 48
     assert len(updated["frames"]) == 1
     assert updated["sequence"]["xorigin"] == 24
+    assert updated["sequence"]["playbackSpeed"] == 8
+    assert updated["layers"][0]["name"] == old_layer
+    assert updated["edgeFiltering"] is True and updated["bboxMode"] == 2
+    assert project.set_sprite_playback_speed("spr_player", 6) == {
+        "name": "spr_player", "fps": 6}
+    assert project.get_resource("spr_player")["metadata"]["sequence"]["playbackSpeed"] == 6
     assert project.get_resource("obj_player")["metadata"]["spriteId"]["name"] == "spr_player"
     assert not any((tmp_path / "sprites" / "spr_player" / f"{old_id}.png").exists()
                    for old_id in old_ids)

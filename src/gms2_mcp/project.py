@@ -237,10 +237,10 @@ def _event_metadata(event_type: int, event_num: int) -> dict[str, Any]:
     }
 
 
-def _sprite_inputs(image_paths: list[str], fps: float) -> tuple[list[Path], int, int]:
+def _sprite_inputs(image_paths: list[str], fps: float | None) -> tuple[list[Path], int, int]:
     if not image_paths or len(image_paths) > 32:
         raise ValueError("A sprite needs 1 to 32 PNG frames")
-    if not 0 < fps <= 60:
+    if fps is not None and not 0 < fps <= 60:
         raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
     sources = [Path(item).expanduser().resolve() for item in image_paths]
     dimensions = {png_size(path) for path in sources}
@@ -311,6 +311,20 @@ def _sprite_import_dimensions(
         width, height = target_width, target_height
         target_size = (width, height)
     return width, height, target_size, crop_bounds
+
+
+def _scaled_sprite_geometry(data: dict[str, Any], width: int, height: int) -> dict[str, int | float]:
+    old_width, old_height = data["width"], data["height"]
+    return {
+        "width": width, "height": height,
+        "seqWidth": float(width), "seqHeight": float(height),
+        "xorigin": min(width - 1, round(data["sequence"]["xorigin"] * width / old_width)),
+        "yorigin": min(height - 1, round(data["sequence"]["yorigin"] * height / old_height)),
+        "bbox_left": round(data["bbox_left"] * width / old_width),
+        "bbox_right": min(width - 1, round((data["bbox_right"] + 1) * width / old_width) - 1),
+        "bbox_top": round(data["bbox_top"] * height / old_height),
+        "bbox_bottom": min(height - 1, round((data["bbox_bottom"] + 1) * height / old_height) - 1),
+    }
 
 
 class GameMakerProject:
@@ -948,39 +962,50 @@ class GameMakerProject:
         return {"sprites": imported}
 
     def replace_sprite_frames(
-        self, name: str, image_paths: list[str], fps: float = 8.0,
+        self, name: str, image_paths: list[str],
         trim_transparent: bool = False,
         target_width: int | None = None, target_height: int | None = None,
     ) -> dict[str, Any]:
-        """Replace a sprite's PNG frames without changing its resource name."""
+        """Replace PNG frames while preserving the sprite's other settings."""
         sprite, old = self._typed_resource_data(name, "GMSprite")
-        sources, width, height = _sprite_inputs(image_paths, fps)
+        sources, width, height = _sprite_inputs(image_paths, None)
         width, height, target_size, crop_bounds = _sprite_import_dimensions(
             sources, width, height, trim_transparent, target_width, target_height
         )
         path = self._inside_project(sprite["path"])
         old_frames = [frame["name"] for frame in old.get("frames", [])]
         old_layers = [layer["name"] for layer in old.get("layers", [])]
+        if len(old_layers) != 1:
+            raise ValueError("Frame replacement requires exactly one image layer")
         if any(not re.fullmatch(r"[0-9a-fA-F-]{36}", value)
                for value in old_frames + old_layers):
             raise ValueError("Sprite contains an invalid frame or layer identifier")
+        tracks = [track for track in old["sequence"]["tracks"]
+                  if track.get("resourceType") == "GMSpriteFramesTrack"]
+        if len(tracks) != 1:
+            raise ValueError("Frame replacement requires exactly one sprite frames track")
+        if old.get("nineSlice") is not None and (width, height) != (old["width"], old["height"]):
+            raise ValueError("Resize a nine-slice sprite separately before replacing frames")
         frame_ids = [str(uuid.uuid4()) for _ in sources]
-        metadata = sprite_metadata(name, width, height, frame_ids, fps)
-        if old.get("origin") == 9:
-            old_sequence = old["sequence"]
-            metadata["origin"] = 9
-            for axis, old_size, new_size in (
-                ("xorigin", old["width"], width),
-                ("yorigin", old["height"], height),
-            ):
-                scaled = round(old_sequence[axis] * new_size / old_size)
-                metadata["sequence"][axis] = min(new_size - 1, max(0, scaled))
-        layer_id = metadata["layers"][0]["name"]
+        new_frames = sprite_metadata(name, width, height, frame_ids,
+                                     old["sequence"]["playbackSpeed"])
+        geometry = _scaled_sprite_geometry(old, width, height)
+        old.update({key: geometry[key] for key in (
+            "width", "height", "bbox_left", "bbox_right", "bbox_top", "bbox_bottom"
+        )})
+        sequence = old["sequence"]
+        sequence.update({key: geometry[key] for key in (
+            "seqWidth", "seqHeight", "xorigin", "yorigin"
+        )})
+        old["frames"] = new_frames["frames"]
+        sequence["length"] = float(len(frame_ids))
+        tracks[0]["keyframes"] = new_frames["sequence"]["tracks"][0]["keyframes"]
+        layer_id = old_layers[0]
 
         _write_sprite_frames(
             path.parent, sources, frame_ids, layer_id, target_size, crop_bounds
         )
-        _write_yy(path, metadata)
+        _write_yy(path, old)
 
         for frame_id in old_frames:
             (path.parent / f"{frame_id}.png").unlink(missing_ok=True)
@@ -991,7 +1016,18 @@ class GameMakerProject:
                 layer_path.rmdir()
         return {"name": name, "path": sprite["path"], "width": width,
                 "height": height, "frames": len(frame_ids),
-                "origin": "custom" if metadata["origin"] == 9 else "center"}
+                "origin": "custom" if old["origin"] == 9 else "preserved"}
+
+    def set_sprite_playback_speed(self, name: str, fps: float) -> dict[str, Any]:
+        """Set sprite animation speed in frames per second."""
+        if type(fps) not in (int, float) or not 0 < fps <= 60:
+            raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
+        sprite, metadata = self._typed_resource_data(name, "GMSprite")
+        if metadata["sequence"].get("playbackSpeedType") != 0:
+            raise ValueError("Sprite does not use frames-per-second playback")
+        metadata["sequence"]["playbackSpeed"] = fps
+        _write_yy(self._inside_project(sprite["path"]), metadata)
+        return {"name": name, "fps": fps}
 
     def resize_sprite(self, name: str, width: int, height: int) -> dict[str, Any]:
         """Resize every PNG frame and layer with nearest-neighbor sampling."""
@@ -1028,18 +1064,7 @@ class GameMakerProject:
         raw = path.read_bytes()
         bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
         metadata = raw[len(bom):].decode("utf-8")
-        numbers = {
-            "width": width, "height": height,
-            "seqWidth": float(width), "seqHeight": float(height),
-            "xorigin": round(data["sequence"]["xorigin"] * width / old_width),
-            "yorigin": round(data["sequence"]["yorigin"] * height / old_height),
-            "bbox_left": round(data["bbox_left"] * width / old_width),
-            "bbox_right": min(width - 1, round((data["bbox_right"] + 1)
-                                        * width / old_width) - 1),
-            "bbox_top": round(data["bbox_top"] * height / old_height),
-            "bbox_bottom": min(height - 1, round((data["bbox_bottom"] + 1)
-                                            * height / old_height) - 1),
-        }
+        numbers = _scaled_sprite_geometry(data, width, height)
         for key, value in numbers.items():
             pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?'
             metadata, count = re.subn(pattern, lambda match: match[1] + str(value),

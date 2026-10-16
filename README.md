@@ -63,6 +63,8 @@ Tools are annotated as read or write operations for MCP clients. These hints des
 
 For equipment that changes at runtime, import an unarmed body and each wearable item as separate transparent sprites. Keep body poses on the same canvas size and origin so GML can switch poses without moving equipment. `create_sprite` can downscale large source art with nearest-neighbor sampling; use `inspect_sprite` to check visible bounds after import, and `set_sprite_origin` when a weapon should rotate around its grip instead of its center. In the object's Draw event, draw the body first and equipped item sprites at offsets tied to the current pose and facing direction. Store item identity separately from sprite placement so one loadout drives both combat rules and rendering. Compile and inspect the result in GameMaker after changing offsets or scale.
 
+For larger gear sets, `create_sprites_from_regions` imports an atlas into independently editable low-resolution sprites. Keep the source atlas alongside the project, use one consistent sprite canvas and origin, and define pose mounts in one shared drawing script. Call that script from every game view that shows the character; market icons can remain separate from wearable art. This avoids duplicating equipment offsets across room, UI, and battle code.
+
 ### Persistent game systems
 
 For a new system such as character traits, create one script for the data rules and use `replace_gml_batch` to connect creation, save loading, UI, and gameplay. Add a normalization step when loading older saves so newly required fields are populated before any screen or object reads them. Run `validate_project` and compile the game after the edit; project validation checks linked files but cannot verify GML behavior or save migrations.

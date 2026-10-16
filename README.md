@@ -34,7 +34,7 @@ Every tool takes `project_file`: an absolute path to an existing `.yyp` file, fo
 | --- | --- | --- |
 | Inspect | `list_resources`, `get_resource`, `validate_project` | List/read resource metadata and check linked files. |
 | GML | `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch` | Read or replace exact source snippets. Batch replacement supports `dry_run=true`. |
-| Scripts | `create_script`, `set_script_code` | Create a script or replace all its GML. |
+| Scripts | `create_script`, `set_script_code` | Create an empty script, then write or replace its GML separately. |
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `create_sprites_from_regions`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `set_sprite_playback_speed`, `resize_sprite` | Import PNG frames or atlas regions, inspect dimensions, set origin or playback speed, or update frames. |
 | Objects | `create_object`, `set_object_sprite`, `create_object_event`, `set_object_event_code`, `remove_object_event` | Create an empty object, add events, and replace code in existing events. Removal currently supports Draw and Draw GUI. |
 | Resource names | `find_resource_references`, `preview_resource_renames`, `rename_resources` | Find exact name text, preview every directory move and text diff, then rename sprites or objects. `rename_resources` also supports `dry_run`. |

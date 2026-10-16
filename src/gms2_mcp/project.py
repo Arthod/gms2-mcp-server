@@ -782,8 +782,8 @@ class GameMakerProject:
                          for path, (bom, source) in staged.items()})
         return {"files": len(staged), "replacements": len(edits)}
 
-    def create_script(self, name: str, code: str) -> dict[str, str]:
-        """Create a script resource containing reusable GML functions."""
+    def create_script(self, name: str) -> dict[str, str]:
+        """Create an empty script resource and its GML file."""
         directory = self._new_resource_directory(name, "scripts")
         metadata = {
             "$GMScript": "v1", "%Name": name, "isCompatibility": False,
@@ -794,7 +794,7 @@ class GameMakerProject:
         relative_path = f"scripts/{name}/{name}.yy"
         with _creating_directory(directory):
             _write_yy(directory / f"{name}.yy", metadata)
-            _write_gml(directory / f"{name}.gml", code)
+            _write_gml(directory / f"{name}.gml", "")
             _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 
@@ -802,6 +802,8 @@ class GameMakerProject:
         """Replace the GML source of an existing script resource."""
         script = self._typed_resource(name, "GMScript")
         source = self._inside_project(script["path"]).with_suffix(".gml")
+        if not source.is_file():
+            raise ValueError(f"Script GML file not found: {name}")
         _write_gml(source, code)
         return {"name": name, "path": str(source.relative_to(self.root)).replace("\\", "/")}
 

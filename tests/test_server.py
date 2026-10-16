@@ -34,6 +34,7 @@ def test_list_resources_over_mcp(tmp_path):
             assert "create_room_from_layout" in discovered
             assert "create_room" not in discovered
             assert "layer_name" in discovered["place_instance"].input_schema["required"]
+            assert "code" not in discovered["create_script"].input_schema["properties"]
             result = await client.call_tool(
                 "list_resources", {"project_file": str(project_file)}
             )

@@ -319,11 +319,14 @@ def test_replace_gml_batch_restores_prior_files_after_write_failure(tmp_path, mo
 
 def test_validate_project_reports_missing_script_and_supported_event(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
-    project.create_script("scr_example", "function example() {}")
+    project.create_script("scr_example")
+    project.set_script_code("scr_example", "function example() {}")
     project.create_object_event("obj_player", "Draw")
     project.set_object_event_code("obj_player", "Draw", "draw_self();")
     (tmp_path / "scripts/scr_example/scr_example.gml").unlink()
     (tmp_path / "objects/obj_player/Draw_0.gml").unlink()
+    with pytest.raises(ValueError, match="Script GML file not found"):
+        project.set_script_code("scr_example", "replacement")
     issues = project.validate_project()["issues"]
     assert {issue["message"] for issue in issues} == {
         "Missing script GML file", "Missing object event GML file"
@@ -340,7 +343,7 @@ def test_create_script_removes_unpublished_files_after_failure(tmp_path, monkeyp
 
     monkeypatch.setattr(project_module, "_append_yy_array", fail_publish)
     with pytest.raises(OSError, match="simulated"):
-        project.create_script("scr_example", "code")
+        project.create_script("scr_example")
     assert not (tmp_path / "scripts/scr_example").exists()
     assert project._resource_reference("scr_example") is None
 
@@ -410,19 +413,21 @@ def test_create_sprites_from_regions_validates_before_import(tmp_path):
 def test_create_script(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     code = "function answer() { return 42; }\n"
-    result = project.create_script("scr_example", code)
+    result = project.create_script("scr_example")
     assert result["path"] == "scripts/scr_example/scr_example.yy"
     assert project.get_resource("scr_example")["metadata"]["resourceType"] == "GMScript"
+    assert project.read_gml("scripts/scr_example/scr_example.gml") == ""
+    project.set_script_code("scr_example", code)
     assert project.read_gml("scripts/scr_example/scr_example.gml") == code
     project.set_script_code("scr_example", "function answer() { return 43; }\n")
     assert project.read_gml("scripts/scr_example/scr_example.gml") == "function answer() { return 43; }\n"
     with pytest.raises(ValueError, match="already exists"):
-        project.create_script("scr_example", code)
+        project.create_script("scr_example")
 
 
 def test_script_and_event_updates_preserve_bom(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
-    project.create_script("scr_example", "old")
+    project.create_script("scr_example")
     project.create_object("obj_new")
     project.create_object_event("obj_new", "Create")
     script = tmp_path / "scripts/scr_example/scr_example.gml"

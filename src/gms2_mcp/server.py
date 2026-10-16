@@ -115,9 +115,9 @@ def replace_gml_batch(
 
 
 @server.tool(annotations=WRITE)
-def create_script(project_file: str, name: str, code: str) -> dict:
-    """Create a GML script asset for reusable game functions."""
-    return GameMakerProject(project_file).create_script(name, code)
+def create_script(project_file: str, name: str) -> dict:
+    """Create an empty GML script asset; set its code separately."""
+    return GameMakerProject(project_file).create_script(name)
 
 
 @server.tool(annotations=REPLACE)

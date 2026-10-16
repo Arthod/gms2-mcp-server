@@ -240,7 +240,7 @@ def _event_metadata(event_type: int, event_num: int) -> dict[str, Any]:
 def _sprite_inputs(image_paths: list[str], fps: float | None) -> tuple[list[Path], int, int]:
     if not image_paths or len(image_paths) > 32:
         raise ValueError("A sprite needs 1 to 32 PNG frames")
-    if fps is not None and not 0 < fps <= 60:
+    if fps is not None and (type(fps) not in (int, float) or not 0 < fps <= 60):
         raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
     sources = [Path(item).expanduser().resolve() for item in image_paths]
     dimensions = {png_size(path) for path in sources}
@@ -833,11 +833,13 @@ class GameMakerProject:
         return {"name": name, "path": relative_path}
 
     def create_sprite(
-        self, name: str, image_paths: list[str], fps: float = 8.0,
+        self, name: str, image_paths: list[str], fps: float,
         target_width: int | None = None, target_height: int | None = None,
         trim_transparent: bool = False,
     ) -> dict[str, Any]:
         """Import same-size PNG frames as a centered sprite."""
+        if fps is None:
+            raise ValueError("Specify sprite playback speed in FPS")
         directory = self._new_resource_directory(name, "sprites")
         sources, width, height = _sprite_inputs(image_paths, fps)
         width, height, target_size, crop_bounds = _sprite_import_dimensions(
@@ -858,7 +860,7 @@ class GameMakerProject:
 
     def create_sprite_from_sheet(
         self, name: str, image_path: str, columns: int, rows: int,
-        fps: float = 8.0, target_width: int | None = None,
+        fps: float, target_width: int | None = None,
         target_height: int | None = None,
         trim_transparent: bool = False,
     ) -> dict[str, Any]:
@@ -886,7 +888,7 @@ class GameMakerProject:
 
     def create_sprite_from_region(
         self, name: str, image_path: str, left: int, top: int,
-        width: int, height: int, target_width: int | None = None,
+        width: int, height: int, fps: float, target_width: int | None = None,
         target_height: int | None = None, trim_transparent: bool = False,
     ) -> dict[str, Any]:
         """Import one rectangular PNG region as a sprite."""
@@ -901,12 +903,12 @@ class GameMakerProject:
             frame = Path(temporary) / "region.png"
             image.crop((left, top, left + width, top + height)).save(frame)
             return self.create_sprite(
-                name, [str(frame)], target_width=target_width,
+                name, [str(frame)], fps, target_width=target_width,
                 target_height=target_height, trim_transparent=trim_transparent,
             )
 
     def create_sprites_from_regions(
-        self, image_path: str, regions: list[dict[str, Any]],
+        self, image_path: str, regions: list[dict[str, Any]], fps: float,
         target_width: int | None = None, target_height: int | None = None,
         trim_transparent: bool = False,
     ) -> dict[str, Any]:
@@ -921,10 +923,8 @@ class GameMakerProject:
         names: set[str] = set()
         for region in regions:
             required = {"name", "left", "top", "width", "height"}
-            origin_keys = {"origin_x", "origin_y"}
-            if (not isinstance(region, dict) or not required <= set(region)
-                    or set(region) - required not in (set(), origin_keys)):
-                raise ValueError("Each region needs name, left, top, width, and height; origins must be paired")
+            if not isinstance(region, dict) or set(region) != required:
+                raise ValueError("Each region needs only name, left, top, width, and height")
             name = region["name"]
             if not isinstance(name, str) or name in names:
                 raise ValueError("Sprite region names must be unique strings")
@@ -937,15 +937,6 @@ class GameMakerProject:
             if (left < 0 or top < 0 or width < 1 or height < 1
                     or left + width > source_width or top + height > source_height):
                 raise ValueError("Sprite region must fit within the source PNG")
-            if origin_keys <= set(region):
-                if trim_transparent and (target_width is None or target_height is None):
-                    raise ValueError("Custom origins with trimming need target dimensions")
-                final_width = target_width or width
-                final_height = target_height or height
-                x, y = region["origin_x"], region["origin_y"]
-                if (type(x) is not int or type(y) is not int
-                        or not 0 <= x < final_width or not 0 <= y < final_height):
-                    raise ValueError("Sprite origin must be within its pixel bounds")
         imported = []
         with tempfile.TemporaryDirectory() as temporary, Image.open(source) as image:
             for index, region in enumerate(regions):
@@ -954,12 +945,9 @@ class GameMakerProject:
                 image.crop((left, top, left + region["width"],
                             top + region["height"])).save(frame)
                 sprite = self.create_sprite(
-                    region["name"], [str(frame)], target_width=target_width,
+                    region["name"], [str(frame)], fps, target_width=target_width,
                     target_height=target_height, trim_transparent=trim_transparent,
                 )
-                if "origin_x" in region:
-                    self.set_sprite_origin(region["name"], region["origin_x"], region["origin_y"])
-                    sprite["origin"] = "custom"
                 imported.append(sprite)
         return {"sprites": imported}
 

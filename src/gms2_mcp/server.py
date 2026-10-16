@@ -165,7 +165,7 @@ def set_room_background_properties(
 
 @server.tool(annotations=WRITE)
 def create_sprite(
-    project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
+    project_file: str, name: str, image_paths: list[str], fps: float,
     target_width: int | None = None, target_height: int | None = None,
     trim_transparent: bool = False,
 ) -> dict:
@@ -178,7 +178,7 @@ def create_sprite(
 @server.tool(annotations=WRITE)
 def create_sprite_from_sheet(
     project_file: str, name: str, image_path: str, columns: int, rows: int,
-    fps: float = 8.0, target_width: int | None = None,
+    fps: float, target_width: int | None = None,
     target_height: int | None = None,
     trim_transparent: bool = False,
 ) -> dict:
@@ -192,26 +192,26 @@ def create_sprite_from_sheet(
 @server.tool(annotations=WRITE)
 def create_sprite_from_region(
     project_file: str, name: str, image_path: str,
-    left: int, top: int, width: int, height: int,
+    left: int, top: int, width: int, height: int, fps: float,
     target_width: int | None = None, target_height: int | None = None,
     trim_transparent: bool = False,
 ) -> dict:
     """Import a rectangular PNG atlas region as one sprite, with optional trimming."""
     return GameMakerProject(project_file).create_sprite_from_region(
-        name, image_path, left, top, width, height,
+        name, image_path, left, top, width, height, fps,
         target_width, target_height, trim_transparent,
     )
 
 
 @server.tool(annotations=WRITE)
 def create_sprites_from_regions(
-    project_file: str, image_path: str, regions: list[dict],
+    project_file: str, image_path: str, regions: list[dict], fps: float,
     target_width: int | None = None, target_height: int | None = None,
     trim_transparent: bool = False,
 ) -> dict:
-    """Import named atlas rectangles; each may include origin_x and origin_y."""
+    """Import named atlas rectangles as centered sprites with explicit FPS."""
     return GameMakerProject(project_file).create_sprites_from_regions(
-        image_path, regions, target_width, target_height, trim_transparent,
+        image_path, regions, fps, target_width, target_height, trim_transparent,
     )
 
 

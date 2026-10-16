@@ -40,7 +40,7 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     image = tmp_path / "source.png"
     Image.new("RGBA", (4, 4), "red").save(image)
-    project.create_sprite("spr_item_1", [str(image)])
+    project.create_sprite("spr_item_1", [str(image)], fps=8)
     source = tmp_path / "objects/obj_player/Create_0.gml"
     source.write_text("sprite_index = spr_item_1;\n// spr_item_10 obj_player\n", encoding="utf-8")
     room = tmp_path / "room.yy"
@@ -113,8 +113,8 @@ def test_asset_group_primitives_keep_sprite_images_in_place(tmp_path):
     image = tmp_path / "source.png"
     Image.new("RGBA", (4, 4), "red").save(image)
     project = GameMakerProject(project_file)
-    project.create_sprite("spr_hero", [str(image)])
-    project.create_sprite("spr_rival", [str(image)])
+    project.create_sprite("spr_hero", [str(image)], fps=8)
+    project.create_sprite("spr_rival", [str(image)], fps=8)
     original_pngs = sorted((tmp_path / "sprites").rglob("*.png"))
     assert project.list_asset_groups() == [
         {"name": "Objects", "path": "folders/Objects.yy"},
@@ -172,7 +172,7 @@ def test_validate_project_reports_missing_and_mismatched_sprite_files(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     source = tmp_path / "source.png"
     Image.new("RGBA", (4, 4), "red").save(source)
-    project.create_sprite("spr_test", [str(source)])
+    project.create_sprite("spr_test", [str(source)], fps=8)
     assert project.validate_project() == {"resources": 2, "sprites": 1, "issues": []}
 
     sprite_dir = tmp_path / "sprites" / "spr_test"
@@ -356,14 +356,14 @@ def test_create_sprite_from_region_crops_atlas(tmp_path):
     image = Image.new("RGBA", (8, 4), "red")
     image.paste("blue", (4, 0, 8, 4))
     image.save(source)
-    project.create_sprite_from_region("spr_blue", str(source), 4, 0, 4, 4)
+    project.create_sprite_from_region("spr_blue", str(source), 4, 0, 4, 4, fps=8)
     sprite = tmp_path / "sprites/spr_blue"
     frame = next(sprite.glob("*.png"))
     with Image.open(frame) as cropped:
         assert cropped.size == (4, 4)
         assert cropped.getpixel((0, 0)) == (0, 0, 255, 255)
     with pytest.raises(ValueError, match="within the source"):
-        project.create_sprite_from_region("spr_bad", str(source), 7, 0, 4, 4)
+        project.create_sprite_from_region("spr_bad", str(source), 7, 0, 4, 4, fps=8)
 
 
 def test_create_sprites_from_regions_validates_before_import(tmp_path):
@@ -378,22 +378,23 @@ def test_create_sprites_from_regions_validates_before_import(tmp_path):
         {"name": "spr_red", "left": 0, "top": 0, "width": 4, "height": 4},
         {"name": "spr_blue", "left": 4, "top": 0, "width": 4, "height": 4},
     ]
-    result = project.create_sprites_from_regions(str(source), regions)
+    result = project.create_sprites_from_regions(str(source), regions, fps=8)
     assert [sprite["name"] for sprite in result["sprites"]] == ["spr_red", "spr_blue"]
     with Image.open(next((tmp_path / "sprites/spr_blue").glob("*.png"))) as cropped:
         assert cropped.getpixel((0, 0)) == (0, 0, 255, 255)
 
     custom = [{"name": "spr_pivot", "left": 0, "top": 0,
-               "width": 4, "height": 4, "origin_x": 1, "origin_y": 3}]
-    project.create_sprites_from_regions(str(source), custom)
+               "width": 4, "height": 4}]
+    project.create_sprites_from_regions(str(source), custom, fps=8)
+    project.set_sprite_origin("spr_pivot", 1, 3)
     sprite = project.get_resource("spr_pivot")["metadata"]
     assert sprite["origin"] == 9
     assert (sprite["sequence"]["xorigin"], sprite["sequence"]["yorigin"]) == (1, 3)
 
     invalid_origin = [{"name": "spr_invalid_origin", "left": 0, "top": 0,
                        "width": 4, "height": 4, "origin_x": 1}]
-    with pytest.raises(ValueError, match="origins must be paired"):
-        project.create_sprites_from_regions(str(source), invalid_origin)
+    with pytest.raises(ValueError, match="only name"):
+        project.create_sprites_from_regions(str(source), invalid_origin, fps=8)
     assert not (tmp_path / "sprites/spr_invalid_origin").exists()
 
     invalid = [
@@ -401,11 +402,11 @@ def test_create_sprites_from_regions_validates_before_import(tmp_path):
         {"name": "spr_bad", "left": 7, "top": 0, "width": 4, "height": 4},
     ]
     with pytest.raises(ValueError, match="within the source"):
-        project.create_sprites_from_regions(str(source), invalid)
+        project.create_sprites_from_regions(str(source), invalid, fps=8)
     assert not (tmp_path / "sprites/spr_new").exists()
     with pytest.raises(ValueError, match="Target dimensions"):
         project.create_sprites_from_regions(
-            str(source), [invalid[0]], target_width=0, target_height=64
+            str(source), [invalid[0]], fps=8, target_width=0, target_height=64
         )
     assert not (tmp_path / "sprites/spr_new").exists()
 
@@ -750,7 +751,7 @@ def test_replace_sprite_frames_preserves_custom_origin(tmp_path):
     second = tmp_path / "second.png"
     Image.new("RGBA", (8, 12), (255, 0, 0, 255)).save(first)
     Image.new("RGBA", (16, 24), (0, 0, 255, 255)).save(second)
-    project.create_sprite("spr_helmet", [str(first)])
+    project.create_sprite("spr_helmet", [str(first)], fps=8)
     project.set_sprite_origin("spr_helmet", 3, 10)
 
     result = project.replace_sprite_frames("spr_helmet", [str(second)])
@@ -768,7 +769,7 @@ def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
     image = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
     image.paste((255, 0, 0, 255), (2, 2, 4, 4))
     image.save(source)
-    project.create_sprite("spr_small", [str(source)])
+    project.create_sprite("spr_small", [str(source)], fps=8)
     sprite = project.get_resource("spr_small")["metadata"]
     frame = sprite["frames"][0]["name"]
     layer = sprite["layers"][0]["name"]
@@ -803,7 +804,7 @@ def test_create_sprite_resizes_import_without_changing_source(tmp_path):
     image.save(source)
 
     result = project.create_sprite(
-        "spr_native", [str(source)], target_width=4, target_height=4
+        "spr_native", [str(source)], fps=8, target_width=4, target_height=4
     )
     assert (result["width"], result["height"]) == (4, 4)
     sprite = project.get_resource("spr_native")["metadata"]
@@ -820,7 +821,7 @@ def test_create_sprite_resizes_import_without_changing_source(tmp_path):
         assert original.size == (8, 8)
 
     with pytest.raises(ValueError, match="Target dimensions"):
-        project.create_sprite("spr_invalid", [str(source)], target_width=4)
+        project.create_sprite("spr_invalid", [str(source)], fps=8, target_width=4)
 
 
 def test_import_sprite_sheet_keeps_grid_order_and_source(tmp_path):
@@ -839,7 +840,7 @@ def test_import_sprite_sheet_keeps_grid_order_and_source(tmp_path):
     sheet.save(source)
 
     result = project.create_sprite_from_sheet(
-        "spr_sheet", str(source), 2, 2, target_width=2, target_height=2
+        "spr_sheet", str(source), 2, 2, fps=8, target_width=2, target_height=2
     )
     assert (result["frames"], result["width"], result["height"]) == (4, 2, 2)
     frames = project.get_resource("spr_sheet")["metadata"]["frames"]
@@ -851,7 +852,7 @@ def test_import_sprite_sheet_keeps_grid_order_and_source(tmp_path):
     with Image.open(source) as original:
         assert original.size == (9, 5)
     with pytest.raises(ValueError, match="1 to 32"):
-        project.create_sprite_from_sheet("spr_invalid", str(source), 33, 1)
+        project.create_sprite_from_sheet("spr_invalid", str(source), 33, 1, fps=8)
 
 
 def test_create_sprite_trims_shared_transparent_padding(tmp_path):
@@ -866,7 +867,7 @@ def test_create_sprite_trims_shared_transparent_padding(tmp_path):
         image.save(source)
         sources.append(str(source))
 
-    result = project.create_sprite("spr_trimmed", sources, trim_transparent=True)
+    result = project.create_sprite("spr_trimmed", sources, fps=8, trim_transparent=True)
     assert (result["width"], result["height"]) == (3, 1)
     frames = project.get_resource("spr_trimmed")["metadata"]["frames"]
     for index, frame in enumerate(frames):
@@ -880,7 +881,7 @@ def test_create_sprite_trims_shared_transparent_padding(tmp_path):
     blank = tmp_path / "blank.png"
     Image.new("RGBA", (4, 4)).save(blank)
     with pytest.raises(ValueError, match="no visible pixels"):
-        project.create_sprite("spr_blank", [str(blank)], trim_transparent=True)
+        project.create_sprite("spr_blank", [str(blank)], fps=8, trim_transparent=True)
 
 
 def test_inspect_sprite_reports_frame_content_and_dimensions(tmp_path):
@@ -891,7 +892,7 @@ def test_inspect_sprite_reports_frame_content_and_dimensions(tmp_path):
     image = Image.new("RGBA", (8, 6), (0, 0, 0, 0))
     image.paste((255, 0, 0, 255), (2, 1, 6, 5))
     image.save(source)
-    project.create_sprite("spr_portrait", [str(source)])
+    project.create_sprite("spr_portrait", [str(source)], fps=8)
 
     result = project.inspect_sprite("spr_portrait")
     assert result["metadata_size"] == [8, 6]
@@ -915,7 +916,7 @@ def test_replace_sprite_trims_and_resizes_without_losing_reference(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     source = tmp_path / "source.png"
     Image.new("RGBA", (8, 8), (255, 0, 0, 255)).save(source)
-    project.create_sprite("spr_flag", [str(source)])
+    project.create_sprite("spr_flag", [str(source)], fps=8)
     project.set_object_sprite("obj_player", "spr_flag")
 
     replacement = tmp_path / "replacement.png"

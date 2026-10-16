@@ -35,6 +35,11 @@ def test_list_resources_over_mcp(tmp_path):
             assert "create_room" not in discovered
             assert "layer_name" in discovered["place_instance"].input_schema["required"]
             assert "code" not in discovered["create_script"].input_schema["properties"]
+            for sprite_tool in (
+                "create_sprite", "create_sprite_from_sheet",
+                "create_sprite_from_region", "create_sprites_from_regions",
+            ):
+                assert "fps" in discovered[sprite_tool].input_schema["required"]
             result = await client.call_tool(
                 "list_resources", {"project_file": str(project_file)}
             )

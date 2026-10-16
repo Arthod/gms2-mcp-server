@@ -1085,30 +1085,43 @@ class GameMakerProject:
         _write_yy(path, metadata)
         return {"object": object_name, "sprite": sprite_name}
 
-    def set_object_event(self, object_name: str, event_name: str, code: str) -> dict[str, str]:
-        """Create or replace an object's Create, Step, Draw, or Draw GUI event."""
+    def create_object_event(self, object_name: str, event_name: str) -> dict[str, str]:
+        """Add one empty object event without overwriting existing code."""
         if event_name not in OBJECT_EVENTS:
             raise ValueError("Supported editable events: Create, Step, Draw, Draw GUI")
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
         event_type, event_num, filename = OBJECT_EVENTS[event_name]
-        new_event = not any(
+        exists = any(
             event.get("eventType") == event_type and event.get("eventNum") == event_num
             for event in metadata.get("eventList", [])
         )
-        if new_event:
-            metadata.setdefault("eventList", []).append(
-                _event_metadata(event_type, event_num)
-            )
         source = path.parent / filename
-        bom = (b"\xef\xbb\xbf" if source.exists()
-               and source.read_bytes().startswith(b"\xef\xbb\xbf") else b"")
-        changes = {source: bom + code.encode("utf-8")}
-        if new_event:
-            changes[path] = (
-                json.dumps(metadata, indent=2, ensure_ascii=False) + "\n"
-            ).encode("utf-8")
-        _write_many(changes)
+        if exists or source.exists():
+            raise ValueError(f"Object event already exists: {object_name} {event_name}")
+        metadata.setdefault("eventList", []).append(
+            _event_metadata(event_type, event_num)
+        )
+        _write_many({
+            source: b"",
+            path: (json.dumps(metadata, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+        })
+        return {"object": object_name, "event": event_name}
+
+    def set_object_event_code(
+        self, object_name: str, event_name: str, code: str,
+    ) -> dict[str, str]:
+        """Replace code in one existing object event."""
+        if event_name not in OBJECT_EVENTS:
+            raise ValueError("Supported editable events: Create, Step, Draw, Draw GUI")
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
+        event_type, event_num, filename = OBJECT_EVENTS[event_name]
+        matches = [event for event in metadata.get("eventList", [])
+                   if event.get("eventType") == event_type and event.get("eventNum") == event_num]
+        source = self._inside_project(obj["path"]).parent / filename
+        if len(matches) != 1 or not source.is_file():
+            raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
+        _write_gml(source, code)
         return {"object": object_name, "event": event_name}
 
     def remove_object_event(self, object_name: str, event_name: str) -> dict[str, str]:

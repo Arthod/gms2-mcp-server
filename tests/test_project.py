@@ -212,7 +212,8 @@ def test_named_lookup_reads_only_requested_resource(tmp_path, monkeypatch):
     project = GameMakerProject(project_file)
     assert project.get_resource("obj_player")["metadata"]["name"] == "obj_player"
     assert read_paths == [project_file, tmp_path / "objects/obj_player/obj_player.yy"]
-    project.set_object_event("obj_player", "Draw", "draw_self();")
+    project.create_object_event("obj_player", "Draw")
+    project.set_object_event_code("obj_player", "Draw", "draw_self();")
     assert all("missing" not in str(path) for path in read_paths)
 
     data["resources"].append(data["resources"][1])
@@ -319,7 +320,8 @@ def test_replace_gml_batch_restores_prior_files_after_write_failure(tmp_path, mo
 def test_validate_project_reports_missing_script_and_supported_event(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     project.create_script("scr_example", "function example() {}")
-    project.set_object_event("obj_player", "Draw", "draw_self();")
+    project.create_object_event("obj_player", "Draw")
+    project.set_object_event_code("obj_player", "Draw", "draw_self();")
     (tmp_path / "scripts/scr_example/scr_example.gml").unlink()
     (tmp_path / "objects/obj_player/Draw_0.gml").unlink()
     issues = project.validate_project()["issues"]
@@ -421,13 +423,15 @@ def test_create_script(tmp_path):
 def test_script_and_event_updates_preserve_bom(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     project.create_script("scr_example", "old")
+    project.create_object("obj_new")
+    project.create_object_event("obj_new", "Create")
     script = tmp_path / "scripts/scr_example/scr_example.gml"
-    event = tmp_path / "objects/obj_player/Create_0.gml"
+    event = tmp_path / "objects/obj_new/Create_0.gml"
     script.write_bytes(b"\xef\xbb\xbfold")
     event.write_bytes(b"\xef\xbb\xbfold")
 
     project.set_script_code("scr_example", "new")
-    project.set_object_event("obj_player", "Create", "new")
+    project.set_object_event_code("obj_new", "Create", "new")
     assert script.read_bytes() == b"\xef\xbb\xbfnew"
     assert event.read_bytes() == b"\xef\xbb\xbfnew"
     assert not script.with_suffix(".gml.tmp").exists()
@@ -458,23 +462,30 @@ def test_create_object_and_place_instance(tmp_path):
     project.create_object("obj_gladiator")
     assert project.get_resource("obj_gladiator")["metadata"]["eventList"] == []
     assert project.get_resource("obj_gladiator")["metadata"]["spriteId"] is None
-    project.set_object_event("obj_gladiator", "Create", "health = 100;\n")
-    project.set_object_event("obj_gladiator", "Draw", "draw_self();\n")
-    project.set_object_event("obj_gladiator", "Draw GUI", 'draw_text(4, 4, "HP");\n')
+    for event in ("Create", "Draw", "Draw GUI"):
+        project.create_object_event("obj_gladiator", event)
+    with pytest.raises(ValueError, match="already exists"):
+        project.create_object_event("obj_gladiator", "Draw")
+    with pytest.raises(ValueError, match="not found"):
+        project.set_object_event_code("obj_gladiator", "Step", "speed = 4;")
+    project.set_object_event_code("obj_gladiator", "Create", "health = 100;\n")
+    project.set_object_event_code("obj_gladiator", "Draw", "draw_self();\n")
+    project.set_object_event_code("obj_gladiator", "Draw GUI", 'draw_text(4, 4, "HP");\n')
     assert project.get_resource("obj_gladiator")["metadata"]["eventList"][0]["eventType"] == 0
     assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 100;\n"
     assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == "draw_self();\n"
     assert project.read_gml("objects/obj_gladiator/Draw_64.gml") == 'draw_text(4, 4, "HP");\n'
     assert any(event["eventType"] == 8 and event["eventNum"] == 64
                for event in project.get_resource("obj_gladiator")["metadata"]["eventList"])
-    project.set_object_event("obj_gladiator", "Create", "health = 80;\n")
+    project.set_object_event_code("obj_gladiator", "Create", "health = 80;\n")
     project.remove_object_event("obj_gladiator", "Draw")
     assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 80;\n"
     assert not (tmp_path / "objects" / "obj_gladiator" / "Draw_0.gml").exists()
     assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8]
 
-    project.set_object_event("obj_gladiator", "Draw", "draw_self();\n")
-    project.set_object_event("obj_gladiator", "Draw", "draw_text(x, y, \"HP\");\n")
+    project.create_object_event("obj_gladiator", "Draw")
+    project.set_object_event_code("obj_gladiator", "Draw", "draw_self();\n")
+    project.set_object_event_code("obj_gladiator", "Draw", "draw_text(x, y, \"HP\");\n")
     assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8, 8]
     assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == 'draw_text(x, y, "HP");\n'
 
@@ -496,7 +507,8 @@ def test_rejects_invalid_edits_without_changing_project(tmp_path):
 
 def test_draw_gui_event_can_be_added_and_removed(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
-    project.set_object_event("obj_player", "Draw GUI", "draw_text(16, 16, \"HUD\");\n")
+    project.create_object_event("obj_player", "Draw GUI")
+    project.set_object_event_code("obj_player", "Draw GUI", "draw_text(16, 16, \"HUD\");\n")
     events = project.get_resource("obj_player")["metadata"]["eventList"]
     assert any(event["eventType"] == 8 and event["eventNum"] == 64 for event in events)
     assert project.read_gml("objects/obj_player/Draw_64.gml") == 'draw_text(16, 16, "HUD");\n'

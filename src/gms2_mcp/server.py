@@ -128,7 +128,7 @@ def set_script_code(project_file: str, name: str, code: str) -> dict:
 
 @server.tool(annotations=WRITE)
 def create_object(project_file: str, name: str) -> dict:
-    """Create an empty object; use set_object_sprite and set_object_event afterward."""
+    """Create an empty object; assign its sprite and events with separate tools."""
     return GameMakerProject(project_file).create_object(name)
 
 
@@ -245,10 +245,16 @@ def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> 
     return GameMakerProject(project_file).set_object_sprite(object_name, sprite_name)
 
 
+@server.tool(annotations=WRITE)
+def create_object_event(project_file: str, object_name: str, event_name: str) -> dict:
+    """Create one empty Create, Step, Draw, or Draw GUI event."""
+    return GameMakerProject(project_file).create_object_event(object_name, event_name)
+
+
 @server.tool(annotations=REPLACE)
-def set_object_event(project_file: str, object_name: str, event_name: str, code: str) -> dict:
-    """Create or replace Create, Step, Draw, or Draw GUI GML code."""
-    return GameMakerProject(project_file).set_object_event(object_name, event_name, code)
+def set_object_event_code(project_file: str, object_name: str, event_name: str, code: str) -> dict:
+    """Replace the GML code of an existing object event."""
+    return GameMakerProject(project_file).set_object_event_code(object_name, event_name, code)
 
 
 @server.tool(annotations=REPLACE)

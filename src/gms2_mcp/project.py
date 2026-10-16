@@ -335,6 +335,34 @@ class GameMakerProject:
         _atomic_write(path, bom + source.replace(old, new, 1).encode("utf-8"))
         return {"path": relative_path}
 
+    def replace_gml_batch(self, edits: list[dict[str, str]]) -> dict[str, Any]:
+        """Validate every exact replacement before writing any GML file."""
+        if not edits:
+            raise ValueError("At least one GML replacement is required")
+        staged: dict[Path, tuple[bytes, str]] = {}
+        for edit in edits:
+            relative_path = edit["relative_path"]
+            old, new = edit["old"], edit["new"]
+            path = self._inside_project(relative_path)
+            if path.suffix.lower() != ".gml" or not path.is_file():
+                raise ValueError(f"Expected an existing .gml file: {relative_path}")
+            if not old:
+                raise ValueError("Old GML snippet must not be empty")
+            if path not in staged:
+                raw = path.read_bytes()
+                bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+                staged[path] = (bom, raw.decode("utf-8-sig"))
+            bom, source = staged[path]
+            count = source.count(old)
+            if count != 1:
+                raise ValueError(
+                    f"Expected one matching GML snippet in {relative_path}; found {count}"
+                )
+            staged[path] = (bom, source.replace(old, new, 1))
+        for path, (bom, source) in staged.items():
+            _atomic_write(path, bom + source.encode("utf-8"))
+        return {"files": len(staged), "replacements": len(edits)}
+
     def create_script(self, name: str, code: str) -> dict[str, str]:
         """Create a script resource containing reusable GML functions."""
         name = _resource_name(name)

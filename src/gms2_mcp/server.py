@@ -41,6 +41,12 @@ def replace_gml(project_file: str, relative_path: str, old: str, new: str) -> di
 
 
 @server.tool()
+def replace_gml_batch(project_file: str, edits: list[dict[str, str]]) -> dict:
+    """Validate multiple exact GML replacements before writing any file."""
+    return GameMakerProject(project_file).replace_gml_batch(edits)
+
+
+@server.tool()
 def create_script(project_file: str, name: str, code: str) -> dict:
     """Create a GML script asset for reusable game functions."""
     return GameMakerProject(project_file).create_script(name, code)

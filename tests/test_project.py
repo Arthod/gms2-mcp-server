@@ -84,6 +84,26 @@ def test_replace_gml_requires_one_match_and_preserves_file_layout(tmp_path):
     assert path.read_bytes() == original
 
 
+def test_replace_gml_batch_validates_before_writing(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    path = tmp_path / "objects" / "obj_player" / "Create_0.gml"
+    path.write_bytes(b"speed = 4;\r\nhealth = 10;\r\n")
+    edits = [
+        {"relative_path": "objects/obj_player/Create_0.gml",
+         "old": "speed = 4;", "new": "speed = 5;"},
+        {"relative_path": "objects/obj_player/Create_0.gml",
+         "old": "health = 10;", "new": "health = 12;"},
+    ]
+    with pytest.raises(ValueError, match="found 0"):
+        project.replace_gml_batch(edits + [
+            {"relative_path": "objects/obj_player/Create_0.gml",
+             "old": "missing", "new": "other"}
+        ])
+    assert path.read_bytes() == b"speed = 4;\r\nhealth = 10;\r\n"
+    assert project.replace_gml_batch(edits) == {"files": 1, "replacements": 2}
+    assert path.read_bytes() == b"speed = 5;\r\nhealth = 12;\r\n"
+
+
 def test_create_script(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     code = "function answer() { return 42; }\n"

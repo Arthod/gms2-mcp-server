@@ -4,6 +4,7 @@ import asyncio
 
 from mcp import Client
 
+from gms2_mcp.project import GameMakerProject
 from gms2_mcp.server import server
 
 
@@ -28,5 +29,12 @@ def test_list_resources_over_mcp(tmp_path):
             )
             assert not result.is_error
             assert result.structured_content == {"result": []}
+            created = await client.call_tool(
+                "create_object", {"project_file": str(project_file), "name": "obj_empty"}
+            )
+            assert not created.is_error
+            metadata = GameMakerProject(project_file).get_resource("obj_empty")["metadata"]
+            assert metadata["eventList"] == []
+            assert metadata["spriteId"] is None
 
     asyncio.run(call_server())

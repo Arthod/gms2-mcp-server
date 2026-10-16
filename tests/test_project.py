@@ -432,10 +432,12 @@ def test_create_object_and_place_instance(tmp_path):
     project_file.write_text(json.dumps(project_data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    project.create_object(
-        "obj_gladiator", create_code="health = 100;\n",
-        draw_code="draw_self();\n", draw_gui_code="draw_text(4, 4, \"HP\");\n",
-    )
+    project.create_object("obj_gladiator")
+    assert project.get_resource("obj_gladiator")["metadata"]["eventList"] == []
+    assert project.get_resource("obj_gladiator")["metadata"]["spriteId"] is None
+    project.set_object_event("obj_gladiator", "Create", "health = 100;\n")
+    project.set_object_event("obj_gladiator", "Draw", "draw_self();\n")
+    project.set_object_event("obj_gladiator", "Draw GUI", 'draw_text(4, 4, "HP");\n')
     assert project.get_resource("obj_gladiator")["metadata"]["eventList"][0]["eventType"] == 0
     assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 100;\n"
     assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == "draw_self();\n"
@@ -464,8 +466,6 @@ def test_rejects_invalid_edits_without_changing_project(tmp_path):
     project_file = make_project(tmp_path)
     original = project_file.read_bytes()
     project = GameMakerProject(project_file)
-    with pytest.raises(ValueError, match="Sprite not found"):
-        project.create_object("obj_new", sprite_name="spr_missing")
     with pytest.raises(ValueError, match="Resource names"):
         project.create_object("../bad")
     assert project_file.read_bytes() == original

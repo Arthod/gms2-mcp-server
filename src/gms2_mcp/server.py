@@ -115,15 +115,9 @@ def set_script_code(project_file: str, name: str, code: str) -> dict:
 
 
 @server.tool(annotations=WRITE)
-def create_object(
-    project_file: str, name: str, sprite_name: str | None = None,
-    create_code: str | None = None, step_code: str | None = None,
-    draw_code: str | None = None, draw_gui_code: str | None = None,
-) -> dict:
-    """Create an object with optional sprite and Create, Step, Draw, or Draw GUI code."""
-    return GameMakerProject(project_file).create_object(
-        name, sprite_name, create_code, step_code, draw_code, draw_gui_code
-    )
+def create_object(project_file: str, name: str) -> dict:
+    """Create an empty object; use set_object_sprite and set_object_event afterward."""
+    return GameMakerProject(project_file).create_object(name)
 
 
 @server.tool(annotations=WRITE)

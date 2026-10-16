@@ -746,27 +746,11 @@ class GameMakerProject:
         _write_gml(source, code)
         return {"name": name, "path": str(source.relative_to(self.root)).replace("\\", "/")}
 
-    def create_object(
-        self, name: str, sprite_name: str | None = None,
-        create_code: str | None = None, step_code: str | None = None,
-        draw_code: str | None = None, draw_gui_code: str | None = None,
-    ) -> dict[str, str]:
-        """Create an object with optional Create, Step, Draw, and Draw GUI events."""
+    def create_object(self, name: str) -> dict[str, str]:
+        """Create an empty object; sprite and events are assigned separately."""
         path = self._new_resource_directory(name, "objects")
-        sprite = None
-        if sprite_name is not None:
-            sprite = self._typed_resource(sprite_name, "GMSprite")
-
-        event_code = {
-            "Create": create_code, "Step": step_code,
-            "Draw": draw_code, "Draw GUI": draw_gui_code,
-        }
-        events = [
-            _event_metadata(*OBJECT_EVENTS[event_name][:2])
-            for event_name, code in event_code.items() if code is not None
-        ]
         metadata = {
-            "$GMObject": "", "%Name": name, "eventList": events, "managed": True,
+            "$GMObject": "", "%Name": name, "eventList": [], "managed": True,
             "name": name, "overriddenProperties": [],
             "parent": {"name": "Objects", "path": "folders/Objects.yy"},
             "parentObjectId": None, "persistent": False,
@@ -778,15 +762,12 @@ class GameMakerProject:
             "physicsShapePoints": [], "physicsStartAwake": True,
             "properties": [], "resourceType": "GMObject", "resourceVersion": "2.0",
             "solid": False,
-            "spriteId": None if sprite is None else {"name": sprite_name, "path": sprite["path"]},
+            "spriteId": None,
             "spriteMaskId": None, "visible": True,
         }
         relative_path = f"objects/{name}/{name}.yy"
         with _creating_directory(path):
             _write_yy(path / f"{name}.yy", metadata)
-            for event_name, code in event_code.items():
-                if code is not None:
-                    _write_gml(path / OBJECT_EVENTS[event_name][2], code)
             _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 

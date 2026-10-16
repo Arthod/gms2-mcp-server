@@ -59,6 +59,14 @@ it. It also accepts trimming and target dimensions.
 `set_room_background` stretches a sprite across a room's background layer.
 `set_object_event` creates or replaces Create, Step, Draw, and Draw GUI GML events.
 
-Sprite imports preserve the PNG's visual orientation. When rotating an instance
-toward a target, subtract the sprite's original facing angle from
-`point_direction(...)`: GameMaker uses 0 for right, 90 for up, and 270 for down.
+Sprite imports preserve the PNG's visual orientation. For a true overhead
+sprite, subtract its original facing angle from `point_direction(...)` when
+rotating it toward a target; GameMaker uses 0 for right, 90 for up, and 270 for
+down. Keep a three-quarter or side-view full-body sprite upright instead:
+mirror it with `image_xscale` to face left or right, and use only a small
+`image_angle` for movement lean. Rotating that artwork through 90 degrees
+makes the character appear to lie on the floor.
+
+When replacing separate idle, attack, and guard sprites, give them the same
+canvas dimensions and origin so poses do not jump. Importing with target
+dimensions uses nearest-neighbor sampling and keeps the source PNGs intact.

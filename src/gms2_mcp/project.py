@@ -437,6 +437,84 @@ class GameMakerProject:
             raise ValueError(f"Resource not found: {name}")
         return {"path": resource["path"], "metadata": read_yy(self._inside_project(resource["path"]))}
 
+    def rename_resources(self, renames: dict[str, str], dry_run: bool = False) -> dict:
+        """Rename sprites and objects, including project links and literal GML references."""
+        if not isinstance(renames, dict) or not renames:
+            raise ValueError("Provide at least one old-to-new resource name")
+        if len(set(renames.values())) != len(renames):
+            raise ValueError("Destination resource names must be unique")
+
+        moves: list[tuple[Path, Path, Path, Path]] = []
+        for old, new in renames.items():
+            _resource_name(old)
+            _resource_name(new)
+            if old == new:
+                raise ValueError(f"Resource name is unchanged: {old}")
+            resource = self._resource_reference(old)
+            if resource is None:
+                raise ValueError(f"Resource not found: {old}")
+            source = self._inside_project(resource["path"])
+            kind = read_yy(source).get("resourceType")
+            if kind not in ("GMSprite", "GMObject"):
+                raise ValueError(f"Renaming {kind} resources is not supported")
+            if source.stem != old or source.parent.name != old:
+                raise ValueError(f"Unexpected resource layout: {resource['path']}")
+            destination = source.parent.parent / new
+            if self._resource_reference(new) is not None or destination.exists():
+                raise ValueError(f"Resource already exists: {new}")
+            moves.append((source.parent, destination, source, destination / f"{new}.yy"))
+
+        names = re.compile(r"(?<![A-Za-z0-9_])(?:"
+                           + "|".join(re.escape(name) for name in sorted(renames, key=len, reverse=True))
+                           + r")(?![A-Za-z0-9_])")
+        changes: dict[Path, bytes] = {}
+        references = 0
+        for directory, subdirs, filenames in os.walk(self.root):
+            subdirs[:] = [name for name in subdirs
+                          if name not in {".git", ".venv", "node_modules", "output"}]
+            for filename in filenames:
+                path = Path(directory) / filename
+                if path.suffix.lower() not in {".yy", ".yyp", ".gml"}:
+                    continue
+                original = path.read_bytes()
+                bom = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
+                source = original[len(bom):].decode("utf-8")
+                updated, count = names.subn(lambda match: renames[match.group()], source)
+                references += count
+                target = path
+                for old_dir, new_dir, old_metadata, new_metadata in moves:
+                    if path == old_metadata:
+                        target = new_metadata
+                        break
+                    if path.is_relative_to(old_dir):
+                        target = new_dir / path.relative_to(old_dir)
+                        break
+                if count or target != path:
+                    changes[target] = bom + updated.encode("utf-8")
+
+        result = {"resources": len(moves), "files": len(changes),
+                  "references": references, "dry_run": dry_run}
+        if dry_run:
+            return result
+        moved_dirs: list[tuple[Path, Path]] = []
+        moved_files: list[tuple[Path, Path]] = []
+        try:
+            for old_dir, new_dir, _, _ in moves:
+                old_dir.rename(new_dir)
+                moved_dirs.append((old_dir, new_dir))
+            for _, _, old_metadata, new_metadata in moves:
+                relocated = new_metadata.parent / old_metadata.name
+                relocated.rename(new_metadata)
+                moved_files.append((relocated, new_metadata))
+            _write_many(changes)
+        except Exception:
+            for old_file, new_file in reversed(moved_files):
+                new_file.rename(old_file)
+            for old_dir, new_dir in reversed(moved_dirs):
+                new_dir.rename(old_dir)
+            raise
+        return result
+
     def inspect_sprite(self, name: str) -> dict[str, Any]:
         """Compare sprite metadata with PNG dimensions and visible pixel bounds."""
         resource, data = self._typed_resource_data(name, "GMSprite")

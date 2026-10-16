@@ -37,6 +37,7 @@ Every tool takes `project_file`: an absolute path to an existing `.yyp` file, fo
 | Scripts | `create_script`, `set_script_code` | Create a script or replace all its GML. |
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `create_sprites_from_regions`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `resize_sprite` | Import PNG frames or atlas regions, inspect dimensions, set a pixel origin, or update frames. |
 | Objects | `create_object`, `set_object_sprite`, `set_object_event`, `remove_object_event` | Create objects and edit Create, Step, Draw, or Draw GUI code. Removal currently supports Draw and Draw GUI. |
+| Resource names | `rename_resources` | Batch rename sprites and objects, updating project references, metadata, and literal GML identifiers. Supports `dry_run`; dynamically constructed names require a manual code update. |
 | Rooms | `create_room`, `set_start_room`, `set_room_background`, `list_instances`, `place_instance`, `move_instance` | Clone a room, change launch order/background, and manage instance positions. |
 
 Tools are annotated as read or write operations for MCP clients. These hints describe effects; they are not an access-control boundary.

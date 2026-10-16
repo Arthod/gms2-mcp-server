@@ -34,6 +34,45 @@ def test_lists_and_reads_resources(tmp_path):
     }
 
 
+def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    image = tmp_path / "source.png"
+    Image.new("RGBA", (4, 4), "red").save(image)
+    project.create_sprite("spr_item_1", [str(image)])
+    source = tmp_path / "objects/obj_player/Create_0.gml"
+    source.write_text("sprite_index = spr_item_1;\n// spr_item_10 obj_player\n", encoding="utf-8")
+    room = tmp_path / "room.yy"
+    room.write_text('{"objectId":{"name":"obj_player",'
+                    '"path":"objects/obj_player/obj_player.yy"}}', encoding="utf-8")
+    names = {"obj_player": "obj_bout_fighter", "spr_item_1": "spr_item_open_helm"}
+
+    preview = project.rename_resources(names, dry_run=True)
+    assert preview["resources"] == 2 and preview["dry_run"] is True
+    assert source.exists()
+    result = project.rename_resources(names)
+    assert result["resources"] == 2 and result["dry_run"] is False
+    assert not (tmp_path / "objects/obj_player").exists()
+    assert not (tmp_path / "sprites/spr_item_1").exists()
+    code = (tmp_path / "objects/obj_bout_fighter/Create_0.gml").read_text()
+    assert "spr_item_open_helm" in code and "spr_item_10" in code
+    assert "obj_bout_fighter.yy" in room.read_text()
+    sprite = project.get_resource("spr_item_open_helm")["metadata"]
+    assert sprite["sequence"]["name"] == "spr_item_open_helm"
+    assert project.validate_project()["issues"] == []
+
+
+def test_rename_resources_rejects_collisions_without_changes(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object("obj_rival")
+    original = (tmp_path / "demo.yyp").read_bytes()
+    with pytest.raises(ValueError, match="already exists"):
+        project.rename_resources({"obj_player": "obj_rival"})
+    assert (tmp_path / "demo.yyp").read_bytes() == original
+    assert (tmp_path / "objects/obj_player/obj_player.yy").is_file()
+
+
 def test_validate_project_reports_missing_and_mismatched_sprite_files(tmp_path):
     from PIL import Image
 

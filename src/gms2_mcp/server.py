@@ -32,6 +32,14 @@ def get_resource(project_file: str, name: str) -> dict:
     return GameMakerProject(project_file).get_resource(name)
 
 
+@server.tool(annotations=REPLACE)
+def rename_resources(
+    project_file: str, renames: dict[str, str], dry_run: bool = False
+) -> dict:
+    """Batch rename sprites and objects, updating project links and literal GML references."""
+    return GameMakerProject(project_file).rename_resources(renames, dry_run)
+
+
 @server.tool(annotations=READ_ONLY)
 def inspect_sprite(project_file: str, name: str) -> dict:
     """Report sprite metadata size, actual PNG sizes, and visible pixel bounds."""

@@ -65,6 +65,8 @@ For equipment that changes at runtime, import an unarmed body and each wearable 
 
 For larger gear sets, `create_sprites_from_regions` imports an atlas into independently editable low-resolution sprites. Keep the source atlas alongside the project, use one consistent sprite canvas and origin, and define pose mounts in one shared drawing script. Call that script from every game view that shows the character; market icons can remain separate from wearable art. This avoids duplicating equipment offsets across room, UI, and battle code.
 
+For procedural character motion, import body parts and gear as separate sprites with pivots at their joints or grips. Keep joint positions in a shared rig, interpolate them from gameplay state, and draw every attached item from the same positions. Start with a small hybrid rig before replacing whole-body poses; use captured game frames to check facing, overlap, attack timing, and pixel alignment.
+
 ### Persistent game systems
 
 For a new system such as character traits, create one script for the data rules and use `replace_gml_batch` to connect creation, save loading, UI, and gameplay. Add a normalization step when loading older saves so newly required fields are populated before any screen or object reads them. Run `validate_project` and compile the game after the edit; project validation checks linked files but cannot verify GML behavior or save migrations.

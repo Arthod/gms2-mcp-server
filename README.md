@@ -59,6 +59,10 @@ Tools are annotated as read or write operations for MCP clients. These hints des
 - `create_room` clones an existing room's settings and currently accepts only instance and background layers. `layout_only=true` clears instances and background sprites in the copy. `place_instance` requires an existing instance layer, defaulting to `Instances`.
 - `validate_project` checks resource metadata references, script GML, supported object-event GML, and sprite frame/layer PNG dimensions. It reports issues without changing files.
 
+### Layered character art
+
+For equipment that changes at runtime, import an unarmed body and each wearable item as separate transparent sprites. Keep body poses on the same canvas size and origin so GML can switch poses without moving equipment. `create_sprite` can downscale large source art with nearest-neighbor sampling; use `inspect_sprite` to check visible bounds after import, and `set_sprite_origin` when a weapon should rotate around its grip instead of its center. In the object's Draw event, draw the body first and equipped item sprites at offsets tied to the current pose and facing direction. Store item identity separately from sprite placement so one loadout drives both combat rules and rendering. Compile and inspect the result in GameMaker after changing offsets or scale.
+
 ## Development
 
 ```sh

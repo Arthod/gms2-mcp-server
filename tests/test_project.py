@@ -29,6 +29,9 @@ def test_lists_and_reads_resources(tmp_path):
     assert project.list_resources("GMSprite") == []
     assert project.get_resource("obj_player")["metadata"]["note"] == "comma,} in string"
     assert project.read_gml("objects/obj_player/Create_0.gml") == "speed = 4;\n"
+    assert project.read_gml_batch(["objects/obj_player/Create_0.gml"]) == {
+        "objects/obj_player/Create_0.gml": "speed = 4;\n"
+    }
 
 
 def test_validate_project_reports_missing_and_mismatched_sprite_files(tmp_path):

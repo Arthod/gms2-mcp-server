@@ -412,6 +412,10 @@ class GameMakerProject:
         """Read a GML file within the project."""
         return self._gml_file(relative_path).read_text(encoding="utf-8-sig")
 
+    def read_gml_batch(self, relative_paths: list[str]) -> dict[str, str]:
+        """Read related GML files with one project lookup."""
+        return {path: self.read_gml(path) for path in relative_paths}
+
     def replace_gml(self, relative_path: str, old: str, new: str) -> dict[str, str]:
         """Replace one exact GML snippet, preserving its surrounding formatting."""
         self.replace_gml_batch([{

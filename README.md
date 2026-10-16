@@ -13,7 +13,7 @@ python -m pip install -e .
 
 Configure an MCP client to launch `gms2-mcp` over stdio. Each tool takes an
 absolute path to the project's `.yyp` file. Available tools are
-`list_resources`, `validate_project`, `get_resource`, `inspect_sprite`, `read_gml`, `replace_gml`, `replace_gml_batch`, `create_script`, `set_script_code`, `create_object`,
+`list_resources`, `validate_project`, `get_resource`, `inspect_sprite`, `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch`, `create_script`, `set_script_code`, `create_object`,
 `create_room`, `set_start_room`, `set_room_background`, `create_sprite`, `create_sprite_from_sheet`,
 `replace_sprite_frames`, `resize_sprite`,
 `set_object_sprite`, `set_object_event`,
@@ -27,6 +27,7 @@ layer in the target room.
 frame and layer PNG dimensions, and returns issues without changing files.
 `replace_gml` changes one exact snippet in a GML file and rejects missing or
 ambiguous matches, so small edits leave the rest of the file intact.
+`read_gml_batch` reads related scripts and events in one project call.
 `replace_gml_batch` validates every requested snippet before writing any file.
 It can apply several sequential replacements to the same source file. Set
 `dry_run=true` to validate a planned edit without changing project files.

@@ -41,6 +41,12 @@ def read_gml(project_file: str, relative_path: str) -> str:
 
 
 @server.tool()
+def read_gml_batch(project_file: str, relative_paths: list[str]) -> dict[str, str]:
+    """Read several GML files in one call, keyed by project-relative path."""
+    return GameMakerProject(project_file).read_gml_batch(relative_paths)
+
+
+@server.tool()
 def replace_gml(project_file: str, relative_path: str, old: str, new: str) -> dict:
     """Replace one exact snippet in an existing GML file without rewriting its metadata."""
     return GameMakerProject(project_file).replace_gml(relative_path, old, new)

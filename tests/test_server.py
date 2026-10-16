@@ -14,7 +14,10 @@ def test_list_resources_over_mcp(tmp_path):
     async def call_server():
         async with Client(server) as client:
             tools = await client.list_tools()
-            assert "list_resources" in {tool.name for tool in tools.tools}
+            discovered = {tool.name: tool for tool in tools.tools}
+            assert len(discovered) == 25
+            assert discovered["list_resources"].annotations.read_only_hint is True
+            assert discovered["replace_gml"].annotations.destructive_hint is True
             result = await client.call_tool(
                 "list_resources", {"project_file": str(project_file)}
             )

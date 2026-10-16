@@ -3,62 +3,66 @@
 from __future__ import annotations
 
 from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
 
 from .project import GameMakerProject
 
 
 server = MCPServer("gms2-mcp-server")
+READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+REPLACE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
 
 
-@server.tool()
+@server.tool(annotations=READ_ONLY)
 def list_resources(project_file: str, resource_type: str | None = None) -> list[dict[str, str]]:
     """List resources in a GameMaker .yyp project. Type example: GMObject or GMSprite."""
     return GameMakerProject(project_file).list_resources(resource_type)
 
 
-@server.tool()
+@server.tool(annotations=READ_ONLY)
 def validate_project(project_file: str) -> dict:
     """Find missing resource metadata and inconsistent sprite PNG files."""
     return GameMakerProject(project_file).validate_project()
 
 
-@server.tool()
+@server.tool(annotations=READ_ONLY)
 def get_resource(project_file: str, name: str) -> dict:
     """Get the metadata for a named GameMaker resource."""
     return GameMakerProject(project_file).get_resource(name)
 
 
-@server.tool()
+@server.tool(annotations=READ_ONLY)
 def inspect_sprite(project_file: str, name: str) -> dict:
     """Report sprite metadata size, actual PNG sizes, and visible pixel bounds."""
     return GameMakerProject(project_file).inspect_sprite(name)
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def set_sprite_origin(project_file: str, name: str, x: int, y: int) -> dict:
     """Set a sprite's origin in native pixel coordinates, such as its map-pin tip."""
     return GameMakerProject(project_file).set_sprite_origin(name, x, y)
 
 
-@server.tool()
+@server.tool(annotations=READ_ONLY)
 def read_gml(project_file: str, relative_path: str) -> str:
     """Read a .gml source file in a GameMaker project."""
     return GameMakerProject(project_file).read_gml(relative_path)
 
 
-@server.tool()
+@server.tool(annotations=READ_ONLY)
 def read_gml_batch(project_file: str, relative_paths: list[str]) -> dict[str, str]:
     """Read several GML files in one call, keyed by project-relative path."""
     return GameMakerProject(project_file).read_gml_batch(relative_paths)
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def replace_gml(project_file: str, relative_path: str, old: str, new: str) -> dict:
     """Replace one exact snippet in an existing GML file without rewriting its metadata."""
     return GameMakerProject(project_file).replace_gml(relative_path, old, new)
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def replace_gml_batch(
     project_file: str, edits: list[dict[str, str]], dry_run: bool = False
 ) -> dict:
@@ -66,19 +70,19 @@ def replace_gml_batch(
     return GameMakerProject(project_file).replace_gml_batch(edits, dry_run=dry_run)
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def create_script(project_file: str, name: str, code: str) -> dict:
     """Create a GML script asset for reusable game functions."""
     return GameMakerProject(project_file).create_script(name, code)
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def set_script_code(project_file: str, name: str, code: str) -> dict:
     """Replace reusable GML code in an existing script asset."""
     return GameMakerProject(project_file).set_script_code(name, code)
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def create_object(
     project_file: str, name: str, sprite_name: str | None = None,
     create_code: str | None = None, step_code: str | None = None,
@@ -90,7 +94,7 @@ def create_object(
     )
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def create_room(
     project_file: str, name: str, template_room_name: str, layout_only: bool = False,
 ) -> dict:
@@ -98,19 +102,19 @@ def create_room(
     return GameMakerProject(project_file).create_room(name, template_room_name, layout_only)
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def set_start_room(project_file: str, room_name: str) -> dict:
     """Make an existing room the first room launched by a GameMaker project."""
     return GameMakerProject(project_file).set_start_room(room_name)
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def set_room_background(project_file: str, room_name: str, sprite_name: str) -> dict:
     """Stretch a sprite across an existing room background layer."""
     return GameMakerProject(project_file).set_room_background(room_name, sprite_name)
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def create_sprite(
     project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
     target_width: int | None = None, target_height: int | None = None,
@@ -122,7 +126,7 @@ def create_sprite(
     )
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def create_sprite_from_sheet(
     project_file: str, name: str, image_path: str, columns: int, rows: int,
     fps: float = 8.0, target_width: int | None = None,
@@ -136,7 +140,7 @@ def create_sprite_from_sheet(
     )
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def replace_sprite_frames(
     project_file: str, name: str, image_paths: list[str], fps: float = 8.0,
     trim_transparent: bool = False,
@@ -148,37 +152,37 @@ def replace_sprite_frames(
     )
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def resize_sprite(project_file: str, name: str, width: int, height: int) -> dict:
     """Resize an existing sprite and its layers using crisp nearest-neighbor sampling."""
     return GameMakerProject(project_file).resize_sprite(name, width, height)
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> dict:
     """Assign a sprite resource to a GameMaker object."""
     return GameMakerProject(project_file).set_object_sprite(object_name, sprite_name)
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def set_object_event(project_file: str, object_name: str, event_name: str, code: str) -> dict:
     """Create or replace Create, Step, Draw, or Draw GUI GML code."""
     return GameMakerProject(project_file).set_object_event(object_name, event_name, code)
 
 
-@server.tool()
+@server.tool(annotations=REPLACE)
 def remove_object_event(project_file: str, object_name: str, event_name: str) -> dict:
     """Remove an object's Draw or Draw GUI event."""
     return GameMakerProject(project_file).remove_object_event(object_name, event_name)
 
 
-@server.tool()
+@server.tool(annotations=READ_ONLY)
 def list_instances(project_file: str, room_name: str) -> list[dict]:
     """List instances in a GameMaker room."""
     return GameMakerProject(project_file).list_instances(room_name)
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def place_instance(
     project_file: str, room_name: str, object_name: str,
     x: float, y: float, layer_name: str = "Instances",
@@ -187,7 +191,7 @@ def place_instance(
     return GameMakerProject(project_file).place_instance(room_name, object_name, x, y, layer_name)
 
 
-@server.tool()
+@server.tool(annotations=WRITE)
 def move_instance(
     project_file: str, room_name: str, instance_name: str, x: float, y: float,
 ) -> dict:

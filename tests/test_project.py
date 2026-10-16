@@ -155,6 +155,62 @@ def test_replace_gml_batch_dry_run_across_files(tmp_path):
     assert second.read_text(encoding="utf-8") == "health = 12;"
 
 
+def test_replace_gml_batch_restores_prior_files_after_write_failure(tmp_path, monkeypatch):
+    import gms2_mcp.project as project_module
+
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "objects/obj_player/Create_0.gml"
+    second = tmp_path / "objects/obj_player/Step_0.gml"
+    second.write_text("health = 10;", encoding="utf-8")
+    original = project_module._atomic_write
+    failed = False
+
+    def fail_second_file(path, content):
+        nonlocal failed
+        if path == second and not failed:
+            failed = True
+            raise OSError("simulated write failure")
+        original(path, content)
+
+    monkeypatch.setattr(project_module, "_atomic_write", fail_second_file)
+    with pytest.raises(OSError, match="simulated"):
+        project.replace_gml_batch([
+            {"relative_path": "objects/obj_player/Create_0.gml",
+             "old": "speed = 4;", "new": "speed = 5;"},
+            {"relative_path": "objects/obj_player/Step_0.gml",
+             "old": "health = 10;", "new": "health = 12;"},
+        ])
+    assert first.read_text(encoding="utf-8") == "speed = 4;\n"
+    assert second.read_text(encoding="utf-8") == "health = 10;"
+
+
+def test_validate_project_reports_missing_script_and_supported_event(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_script("scr_example", "function example() {}")
+    project.set_object_event("obj_player", "Draw", "draw_self();")
+    (tmp_path / "scripts/scr_example/scr_example.gml").unlink()
+    (tmp_path / "objects/obj_player/Draw_0.gml").unlink()
+    issues = project.validate_project()["issues"]
+    assert {issue["message"] for issue in issues} == {
+        "Missing script GML file", "Missing object event GML file"
+    }
+
+
+def test_create_script_removes_unpublished_files_after_failure(tmp_path, monkeypatch):
+    import gms2_mcp.project as project_module
+
+    project = GameMakerProject(make_project(tmp_path))
+
+    def fail_publish(*args, **kwargs):
+        raise OSError("simulated publish failure")
+
+    monkeypatch.setattr(project_module, "_append_yy_array", fail_publish)
+    with pytest.raises(OSError, match="simulated"):
+        project.create_script("scr_example", "code")
+    assert not (tmp_path / "scripts/scr_example").exists()
+    assert project._resource_reference("scr_example") is None
+
+
 def test_create_script(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     code = "function answer() { return 42; }\n"

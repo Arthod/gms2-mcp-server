@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import tempfile
 import uuid
+from contextlib import contextmanager
 from io import BytesIO
 from itertools import islice
 from pathlib import Path
@@ -66,12 +69,43 @@ def read_yy(path: Path) -> dict[str, Any]:
 
 
 def _atomic_write(path: Path, content: bytes) -> None:
-    temporary = path.with_suffix(path.suffix + ".tmp")
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    temporary = Path(name)
     try:
-        temporary.write_bytes(content)
-        temporary.replace(path)
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(content)
+        os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _write_many(changes: dict[Path, bytes]) -> None:
+    """Apply related file edits and restore earlier files if a later write fails."""
+    originals = {path: path.read_bytes() if path.exists() else None for path in changes}
+    written: list[Path] = []
+    try:
+        for path, content in changes.items():
+            _atomic_write(path, content)
+            written.append(path)
+    except OSError:
+        for path in reversed(written):
+            original = originals[path]
+            if original is None:
+                path.unlink(missing_ok=True)
+            else:
+                _atomic_write(path, original)
+        raise
+
+
+@contextmanager
+def _creating_directory(directory: Path) -> Iterator[None]:
+    """Remove an unpublished resource if creating it fails."""
+    directory.mkdir(parents=True)
+    try:
+        yield
+    except Exception:
+        shutil.rmtree(directory)
+        raise
 
 
 def _write_gml(path: Path, code: str) -> None:
@@ -315,7 +349,7 @@ class GameMakerProject:
         return sorted(result, key=lambda item: (item["type"], item["name"]))
 
     def validate_project(self) -> dict[str, Any]:
-        """Report missing metadata and sprite images without changing the project."""
+        """Report missing linked files and inconsistent sprite images."""
         issues: list[dict[str, str]] = []
         references = list(self._resource_references())
         seen: set[str] = set()
@@ -340,7 +374,23 @@ class GameMakerProject:
             if metadata.get("name") != name:
                 issues.append({"resource": name, "path": relative,
                                "message": "Metadata name differs from project reference"})
-            if metadata.get("resourceType") != "GMSprite":
+            kind = metadata.get("resourceType")
+            if kind == "GMScript":
+                source = path.with_suffix(".gml")
+                if not source.is_file():
+                    issues.append({"resource": name, "path": str(source.relative_to(self.root)),
+                                   "message": "Missing script GML file"})
+            if kind == "GMObject":
+                for event in metadata.get("eventList", []):
+                    for event_type, event_num, filename in OBJECT_EVENTS.values():
+                        if (event.get("eventType"), event.get("eventNum")) == (event_type, event_num):
+                            source = path.parent / filename
+                            if not source.is_file():
+                                issues.append({"resource": name,
+                                               "path": str(source.relative_to(self.root)),
+                                               "message": "Missing object event GML file"})
+                            break
+            if kind != "GMSprite":
                 continue
             sprites += 1
             size = (metadata.get("width"), metadata.get("height"))
@@ -461,8 +511,8 @@ class GameMakerProject:
                 )
             staged[path] = (bom, source.replace(old, new, 1))
         if not dry_run:
-            for path, (bom, source) in staged.items():
-                _atomic_write(path, bom + source.encode("utf-8"))
+            _write_many({path: bom + source.encode("utf-8")
+                         for path, (bom, source) in staged.items()})
         return {"files": len(staged), "replacements": len(edits)}
 
     def create_script(self, name: str, code: str) -> dict[str, str]:
@@ -475,10 +525,10 @@ class GameMakerProject:
             "resourceType": "GMScript", "resourceVersion": "2.0",
         }
         relative_path = f"scripts/{name}/{name}.yy"
-        directory.mkdir(parents=True)
-        _write_yy(directory / f"{name}.yy", metadata)
-        (directory / f"{name}.gml").write_text(code, encoding="utf-8")
-        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
+        with _creating_directory(directory):
+            _write_yy(directory / f"{name}.yy", metadata)
+            _write_gml(directory / f"{name}.gml", code)
+            _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 
     def set_script_code(self, name: str, code: str) -> dict[str, str]:
@@ -524,13 +574,12 @@ class GameMakerProject:
             "spriteMaskId": None, "visible": True,
         }
         relative_path = f"objects/{name}/{name}.yy"
-        path.mkdir(parents=True)
-        _write_yy(path / f"{name}.yy", metadata)
-        for event_name, code in event_code.items():
-            if code is not None:
-                filename = OBJECT_EVENTS[event_name][2]
-                (path / filename).write_text(code, encoding="utf-8")
-        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
+        with _creating_directory(path):
+            _write_yy(path / f"{name}.yy", metadata)
+            for event_name, code in event_code.items():
+                if code is not None:
+                    _write_gml(path / OBJECT_EVENTS[event_name][2], code)
+            _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path}
 
     def create_sprite(
@@ -547,13 +596,13 @@ class GameMakerProject:
         frame_ids = [str(uuid.uuid4()) for _ in sources]
         metadata = sprite_metadata(name, width, height, frame_ids, fps)
         layer_id = metadata["layers"][0]["name"]
-        directory.mkdir(parents=True)
-        _write_sprite_frames(
-            directory, sources, frame_ids, layer_id, target_size, crop_bounds
-        )
         relative_path = f"sprites/{name}/{name}.yy"
-        _write_yy(directory / f"{name}.yy", metadata)
-        _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
+        with _creating_directory(directory):
+            _write_sprite_frames(
+                directory, sources, frame_ids, layer_id, target_size, crop_bounds
+            )
+            _write_yy(directory / f"{name}.yy", metadata)
+            _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path, "width": width,
                 "height": height, "frames": len(frame_ids), "origin": "center"}
 
@@ -675,9 +724,7 @@ class GameMakerProject:
             if count != 1:
                 raise ValueError(f"Expected one {key} field in sprite metadata")
 
-        for target, content in images.items():
-            _atomic_write(target, content)
-        _atomic_write(path, bom + metadata.encode("utf-8"))
+        _write_many({**images, path: bom + metadata.encode("utf-8")})
         return {"name": name, "width": width, "height": height,
                 "frames": len(frame_ids), "layers": len(layer_ids)}
 
@@ -697,13 +744,23 @@ class GameMakerProject:
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
         event_type, event_num, filename = OBJECT_EVENTS[event_name]
-        if not any(event.get("eventType") == event_type and event.get("eventNum") == event_num
-                   for event in metadata.get("eventList", [])):
+        new_event = not any(
+            event.get("eventType") == event_type and event.get("eventNum") == event_num
+            for event in metadata.get("eventList", [])
+        )
+        if new_event:
             metadata.setdefault("eventList", []).append(
                 _event_metadata(event_type, event_num)
             )
-            _write_yy(path, metadata)
-        _write_gml(path.parent / filename, code)
+        source = path.parent / filename
+        bom = (b"\xef\xbb\xbf" if source.exists()
+               and source.read_bytes().startswith(b"\xef\xbb\xbf") else b"")
+        changes = {source: bom + code.encode("utf-8")}
+        if new_event:
+            changes[path] = (
+                json.dumps(metadata, indent=2, ensure_ascii=False) + "\n"
+            ).encode("utf-8")
+        _write_many(changes)
         return {"object": object_name, "event": event_name}
 
     def remove_object_event(self, object_name: str, event_name: str) -> dict[str, str]:
@@ -784,12 +841,12 @@ class GameMakerProject:
         template["name"] = name
         template["%Name"] = name
         relative_path = f"rooms/{name}/{name}.yy"
-        path.mkdir(parents=True)
-        _write_yy(path / f"{name}.yy", template)
-        _append_yy_arrays(self.file, [
-            ("resources", {"id": {"name": name, "path": relative_path}}, 0),
-            ("RoomOrderNodes", {"roomId": {"name": name, "path": relative_path}}, 0),
-        ])
+        with _creating_directory(path):
+            _write_yy(path / f"{name}.yy", template)
+            _append_yy_arrays(self.file, [
+                ("resources", {"id": {"name": name, "path": relative_path}}, 0),
+                ("RoomOrderNodes", {"roomId": {"name": name, "path": relative_path}}, 0),
+            ])
         return {"name": name, "path": relative_path}
 
     def set_start_room(self, room_name: str) -> dict[str, str]:
@@ -841,7 +898,7 @@ class GameMakerProject:
             layer_index += 1
         if layer is None:
             raise ValueError(f"Instance layer not found: {layer_name}")
-        name = f"inst_{uuid.uuid4().hex[:8].upper()}"
+        name = f"inst_{uuid.uuid4().hex.upper()}"
         instance = {
             "$GMRInstance": "v2", "%Name": name, "colour": 4294967295,
             "frozen": False, "hasCreationCode": False, "ignore": False,

@@ -1,77 +1,73 @@
 # GameMaker MCP server
 
-A Python MCP server for GameMaker projects. It can inspect resources and GML,
-create basic objects, sprites, and rooms, and place or move room instances.
+A Python MCP server for inspecting and editing GameMaker project files. It lets an MCP client create sprites, scripts, objects, and rooms; edit GML; and place room instances. The server edits `.yyp`, `.yy`, `.gml`, and PNG files directly. It does not require the GameMaker IDE to be open.
 
-## Setup
+**Status:** pre-release (`0.1.0`). The supported edit surface is deliberately narrower than GameMaker's full asset model. See [the release review](docs/release-review.md) for gaps and release gates.
 
-Requires Python 3.10 or newer. Install from this directory:
+## Install and connect
+
+Requires Python 3.10 or newer and a local GameMaker project. From this repository:
 
 ```sh
 python -m pip install -e .
 ```
 
-Configure an MCP client to launch `gms2-mcp` over stdio. Each tool takes an
-absolute path to the project's `.yyp` file. Available tools are
-`list_resources`, `validate_project`, `get_resource`, `inspect_sprite`, `set_sprite_origin`, `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch`, `create_script`, `set_script_code`, `create_object`,
-`create_room`, `set_start_room`, `set_room_background`, `create_sprite`, `create_sprite_from_sheet`,
-`replace_sprite_frames`, `resize_sprite`,
-`set_object_sprite`, `set_object_event`,
-`remove_object_event`, `list_instances`, `place_instance`, and `move_instance`.
+Configure your MCP client to launch the server over stdio. For clients with a JSON server configuration, the entry is typically:
 
-The server reads GameMaker metadata with trailing commas and rejects resource
-paths that escape the project directory. `create_object` supports optional
-Create, Step, Draw, and Draw GUI event code. `place_instance` requires an existing instance
-layer in the target room.
-`validate_project` checks every project resource reference, including sprite
-frame and layer PNG dimensions, and returns issues without changing files.
-`replace_gml` changes one exact snippet in a GML file and rejects missing or
-ambiguous matches, so small edits leave the rest of the file intact.
-`read_gml_batch` reads related scripts and events in one project call.
-`replace_gml_batch` validates every requested snippet before writing any file.
-It can apply several sequential replacements to the same source file. Set
-`dry_run=true` to validate a planned edit without changing project files.
-It works on object Draw GUI events as well as scripts, which is useful for
-small layout and tooltip fixes.
-`create_script` adds a reusable GML script asset, and `set_script_code` replaces
-the source of an existing script.
-For sprite-based scenes, import PNGs with `create_sprite`, put placement and
-hit-testing functions in a script, and update the room controller with
-`replace_gml`. The imported sprites keep centered origins and their PNG alpha.
-For shared GUI helpers, create a script and call its functions from an object's
-Draw GUI event using `set_object_event`. Read pointer coordinates in GUI space
-with `device_mouse_x_to_gui` and `device_mouse_y_to_gui` so hover regions match
-drawn controls.
-`create_room` copies a room's settings and layers. Set `layout_only=true` to
-use a populated room as a template while clearing its instances and background sprite.
-`set_start_room` moves an existing room to the front of the room order.
-`create_sprite` imports same-size PNG frames with a centered origin. Optional
-`target_width` and `target_height` resize the imported frames with nearest-neighbor
-sampling while leaving the source PNGs unchanged.
-`trim_transparent` removes shared transparent padding across frames before
-resizing. It uses one crop for all frames so animation alignment stays intact.
-`create_sprite_from_sheet` imports up to 32 grid cells in row-major order. It
-centers equal-sized crops even when the sheet width or height is not divisible
-by the grid, then optionally resizes the frames to native sprite dimensions.
-`inspect_sprite` reports the metadata size, PNG size, and visible pixel bounds
-of every frame to help diagnose unexpectedly small or empty sprites.
-`set_sprite_origin` places a sprite's pivot in native pixels, useful for map
-pins, feet, or other anchors that should stay fixed while scaling.
-`resize_sprite` changes an existing sprite's actual PNG and metadata dimensions
-with nearest-neighbor sampling, preserving frame IDs, layers, and alpha.
-`replace_sprite_frames` updates an existing sprite while preserving references to
-it. It also accepts trimming and target dimensions.
-`set_room_background` stretches a sprite across a room's background layer.
-`set_object_event` creates or replaces Create, Step, Draw, and Draw GUI GML events.
+```json
+{
+  "mcpServers": {
+    "gamemaker": {
+      "command": "gms2-mcp"
+    }
+  }
+}
+```
 
-Sprite imports preserve the PNG's visual orientation. For a true overhead
-sprite, subtract its original facing angle from `point_direction(...)` when
-rotating it toward a target; GameMaker uses 0 for right, 90 for up, and 270 for
-down. Keep a three-quarter or side-view full-body sprite upright instead:
-mirror it with `image_xscale` to face left or right, and use only a small
-`image_angle` for movement lean. Rotating that artwork through 90 degrees
-makes the character appear to lie on the floor.
+If `gms2-mcp` is not on the client's `PATH`, use the absolute path to the installed executable. The server has no network listener and writes no protocol messages to stdout outside MCP.
 
-When replacing separate idle, attack, and guard sprites, give them the same
-canvas dimensions and origin so poses do not jump. Importing with target
-dimensions uses nearest-neighbor sampling and keeps the source PNGs intact.
+Every tool takes `project_file`: an absolute path to an existing `.yyp` file, for example `D:/Games/MyGame/MyGame.yyp`. Paths to GML files are relative to that project's directory. Sprite image inputs can be absolute paths outside the project; imported pixels are copied into the project. Keep the project under version control and commit or back up before a large edit.
+
+## Tools
+
+| Area | Tools | Scope |
+| --- | --- | --- |
+| Inspect | `list_resources`, `get_resource`, `validate_project` | List/read resource metadata and check linked files. |
+| GML | `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch` | Read or replace exact source snippets. Batch replacement supports `dry_run=true`. |
+| Scripts | `create_script`, `set_script_code` | Create a script or replace all its GML. |
+| Sprites | `create_sprite`, `create_sprite_from_sheet`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `resize_sprite` | Import PNG frames, inspect dimensions, set a pixel origin, or update frames. |
+| Objects | `create_object`, `set_object_sprite`, `set_object_event`, `remove_object_event` | Create objects and edit Create, Step, Draw, or Draw GUI code. Removal currently supports Draw and Draw GUI. |
+| Rooms | `create_room`, `set_start_room`, `set_room_background`, `list_instances`, `place_instance`, `move_instance` | Clone a room, change launch order/background, and manage instance positions. |
+
+Tools are annotated as read or write operations for MCP clients. These hints describe effects; they are not an access-control boundary.
+
+### Typical workflow
+
+1. Call `list_resources` and `validate_project` to understand the project.
+2. Use `get_resource`, `inspect_sprite`, and `read_gml_batch` for relevant assets.
+3. Create or edit assets. For precise code changes, use `replace_gml_batch` with `dry_run=true`, then repeat with `dry_run=false`.
+4. Call `validate_project` again, open the project in GameMaker, and compile/run it. The validator checks project structure and linked files, not GML syntax or runtime behavior.
+
+`replace_gml` requires exactly one match for `old`; it rejects missing or ambiguous snippets. Batch edits are validated before writing and restore earlier files if a later filesystem write fails. This is best-effort rollback, not an operating-system transaction or concurrent-edit lock. Avoid editing the same project simultaneously in GameMaker and the MCP client.
+
+### Sprite and room details
+
+- PNG frames in a `create_sprite` call must have the same size. New sprites use a centered origin. `target_width` and `target_height` resize with nearest-neighbor sampling; `trim_transparent` applies one shared crop across frames. `create_sprite_from_sheet` imports 1–32 cells in row-major order.
+- `set_sprite_origin` uses native pixel coordinates. `resize_sprite` changes both PNG and metadata dimensions. `replace_sprite_frames` preserves the sprite resource name, but replaces its frame IDs.
+- `create_room` clones an existing room's settings and currently accepts only instance and background layers. `layout_only=true` clears instances and background sprites in the copy. `place_instance` requires an existing instance layer, defaulting to `Instances`.
+- `validate_project` checks resource metadata references, script GML, supported object-event GML, and sprite frame/layer PNG dimensions. It reports issues without changing files.
+
+## Development
+
+```sh
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+The implementation lives in `src/gms2_mcp/`. `server.py` defines the MCP surface; `project.py` owns project-file operations; `sprites.py` builds sprite metadata and checks PNGs. Tests use disposable project fixtures. Add a fixture from a different GameMaker version before claiming compatibility with that version.
+
+## Limits and compatibility
+
+This server currently targets the `.yyp`/`.yy` layout represented by its tests and the projects used during development. GameMaker's project format is documented but can change across versions; run `validate_project`, inspect the diff, and compile in the intended IDE/runtime before using an edited project for release. The server does not yet compile or run games, manage sound/font/tileset assets, edit tile or asset layers, or expose every object event. Details and proposed APIs are in [the release review](docs/release-review.md).
+
+GameMaker format references: [Project Format](https://manual.gamemaker.io/lts/en/Additional_Information/Project_Format.htm), [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm).

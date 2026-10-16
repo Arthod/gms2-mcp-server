@@ -26,7 +26,8 @@ layer in the target room.
 `replace_gml` changes one exact snippet in a GML file and rejects missing or
 ambiguous matches, so small edits leave the rest of the file intact.
 `replace_gml_batch` validates every requested snippet before writing any file.
-It can apply several sequential replacements to the same source file.
+It can apply several sequential replacements to the same source file. Set
+`dry_run=true` to validate a planned edit without changing project files.
 It works on object Draw GUI events as well as scripts, which is useful for
 small layout and tooltip fixes.
 `create_script` adds a reusable GML script asset, and `set_script_code` replaces

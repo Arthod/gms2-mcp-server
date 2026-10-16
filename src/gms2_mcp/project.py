@@ -335,7 +335,9 @@ class GameMakerProject:
         _atomic_write(path, bom + source.replace(old, new, 1).encode("utf-8"))
         return {"path": relative_path}
 
-    def replace_gml_batch(self, edits: list[dict[str, str]]) -> dict[str, Any]:
+    def replace_gml_batch(
+        self, edits: list[dict[str, str]], dry_run: bool = False
+    ) -> dict[str, Any]:
         """Validate every exact replacement before writing any GML file."""
         if not edits:
             raise ValueError("At least one GML replacement is required")
@@ -359,8 +361,9 @@ class GameMakerProject:
                     f"Expected one matching GML snippet in {relative_path}; found {count}"
                 )
             staged[path] = (bom, source.replace(old, new, 1))
-        for path, (bom, source) in staged.items():
-            _atomic_write(path, bom + source.encode("utf-8"))
+        if not dry_run:
+            for path, (bom, source) in staged.items():
+                _atomic_write(path, bom + source.encode("utf-8"))
         return {"files": len(staged), "replacements": len(edits)}
 
     def create_script(self, name: str, code: str) -> dict[str, str]:

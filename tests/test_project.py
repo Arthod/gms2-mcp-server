@@ -104,6 +104,28 @@ def test_replace_gml_batch_validates_before_writing(tmp_path):
     assert path.read_bytes() == b"speed = 5;\r\nhealth = 12;\r\n"
 
 
+def test_replace_gml_batch_dry_run_across_files(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "objects" / "obj_player" / "Create_0.gml"
+    second = tmp_path / "objects" / "obj_player" / "Step_0.gml"
+    first.write_text("speed = 4;", encoding="utf-8")
+    second.write_text("health = 10;", encoding="utf-8")
+    edits = [
+        {"relative_path": "objects/obj_player/Create_0.gml",
+         "old": "speed = 4;", "new": "speed = 5;"},
+        {"relative_path": "objects/obj_player/Step_0.gml",
+         "old": "health = 10;", "new": "health = 12;"},
+    ]
+    assert project.replace_gml_batch(edits, dry_run=True) == {
+        "files": 2, "replacements": 2
+    }
+    assert first.read_text(encoding="utf-8") == "speed = 4;"
+    assert second.read_text(encoding="utf-8") == "health = 10;"
+    project.replace_gml_batch(edits)
+    assert first.read_text(encoding="utf-8") == "speed = 5;"
+    assert second.read_text(encoding="utf-8") == "health = 12;"
+
+
 def test_create_script(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     code = "function answer() { return 42; }\n"

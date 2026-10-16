@@ -41,9 +41,11 @@ def replace_gml(project_file: str, relative_path: str, old: str, new: str) -> di
 
 
 @server.tool()
-def replace_gml_batch(project_file: str, edits: list[dict[str, str]]) -> dict:
-    """Validate multiple exact GML replacements before writing any file."""
-    return GameMakerProject(project_file).replace_gml_batch(edits)
+def replace_gml_batch(
+    project_file: str, edits: list[dict[str, str]], dry_run: bool = False
+) -> dict:
+    """Validate exact GML replacements, optionally without writing files."""
+    return GameMakerProject(project_file).replace_gml_batch(edits, dry_run=dry_run)
 
 
 @server.tool()

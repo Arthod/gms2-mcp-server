@@ -266,10 +266,10 @@ def list_instances(project_file: str, room_name: str) -> list[dict]:
 @server.tool(annotations=WRITE)
 def place_instance(
     project_file: str, room_name: str, object_name: str,
-    x: float, y: float, layer_name: str = "Instances",
+    layer_name: str, x: float, y: float,
 ) -> dict:
-    """Place an object instance in a room."""
-    return GameMakerProject(project_file).place_instance(room_name, object_name, x, y, layer_name)
+    """Place an object instance on one explicitly named room instance layer."""
+    return GameMakerProject(project_file).place_instance(room_name, object_name, layer_name, x, y)
 
 
 @server.tool(annotations=WRITE)

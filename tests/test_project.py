@@ -478,7 +478,7 @@ def test_create_object_and_place_instance(tmp_path):
     assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8, 8]
     assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == 'draw_text(x, y, "HP");\n'
 
-    placed = project.place_instance("Room1", "obj_gladiator", 32, 48)
+    placed = project.place_instance("Room1", "obj_gladiator", "Instances", 32, 48)
     assert project.list_instances("Room1")[0]["name"] == placed["name"]
     project.move_instance("Room1", placed["name"], 64, 96)
     assert project.list_instances("Room1")[0]["x"] == 64
@@ -573,11 +573,15 @@ def test_appends_to_formatted_room_without_trailing_commas(tmp_path):
     project_file.write_text(json.dumps(data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    project.place_instance("Room1", "obj_player", 10, 20)
+    project.place_instance("Room1", "obj_player", "Instances", 10, 20)
     room = read_yy(room_dir / "Room1.yy")
     assert len(room["instanceCreationOrder"]) == 2
     assert room["layers"][0]["instances"] == []
     assert len(room["layers"][1]["instances"]) == 2
+    before = (room_dir / "Room1.yy").read_bytes()
+    with pytest.raises(ValueError, match="not found or ambiguous"):
+        project.place_instance("Room1", "obj_player", "Missing", 10, 20)
+    assert (room_dir / "Room1.yy").read_bytes() == before
 
 
 def test_array_appends_stage_all_edits_before_writing(tmp_path):

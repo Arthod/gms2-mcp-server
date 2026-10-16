@@ -30,6 +30,7 @@ def test_list_resources_over_mcp(tmp_path):
             assert discovered["set_sprite_playback_speed"].annotations.destructive_hint is True
             assert "create_room_from_layout" in discovered
             assert "create_room" not in discovered
+            assert "layer_name" in discovered["place_instance"].input_schema["required"]
             result = await client.call_tool(
                 "list_resources", {"project_file": str(project_file)}
             )

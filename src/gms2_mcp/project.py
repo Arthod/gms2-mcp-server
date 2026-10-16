@@ -1248,23 +1248,19 @@ class GameMakerProject:
         ]
 
     def place_instance(
-        self, room_name: str, object_name: str, x: float, y: float,
-        layer_name: str = "Instances",
+        self, room_name: str, object_name: str, layer_name: str,
+        x: float, y: float,
     ) -> dict[str, Any]:
         """Place an existing object on an instance layer."""
         obj = self._typed_resource(object_name, "GMObject")
         path, room = self._room(room_name)
-        layer = None
-        layer_index = 0
-        for item in room.get("layers", []):
-            if item.get("resourceType") != "GMRInstanceLayer":
-                continue
-            if item.get("name") == layer_name:
-                layer = item
-                break
-            layer_index += 1
-        if layer is None:
-            raise ValueError(f"Instance layer not found: {layer_name}")
+        instance_layers = [item for item in room.get("layers", [])
+                           if item.get("resourceType") == "GMRInstanceLayer"]
+        matches = [(index, item) for index, item in enumerate(instance_layers)
+                   if item.get("name") == layer_name]
+        if len(matches) != 1:
+            raise ValueError(f"Instance layer not found or ambiguous: {layer_name}")
+        layer_index, layer = matches[0]
         name = f"inst_{uuid.uuid4().hex.upper()}"
         instance = {
             "$GMRInstance": "v2", "%Name": name, "colour": 4294967295,

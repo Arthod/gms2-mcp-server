@@ -69,6 +69,10 @@ For a new system such as character traits, create one script for the data rules 
 
 Keep temporary simulation state, such as a fighter's current resolve, on the active object and keep lasting traits in saved campaign data. Put shared reactions in one GML script so both player-controlled and AI-controlled instances use the same rules, then expose a small read function for UI feedback. This makes it easier to inspect the behavior without duplicating combat logic across object events.
 
+### Runtime visual review
+
+For action scenes, inspect the running game at the start, during contact, and after a result. Check that poses, hit timing, equipment placement, feedback, and UI labels agree with the actual rules. A successful compile cannot establish that a scene is readable or enjoyable. GameMaker's [`screen_save`](https://manual.gamemaker.io/lts/en/GameMaker_Language/GML_Reference/Cameras_And_Display/screen_save.htm) can capture frames from a temporary Draw GUI End event; remove capture hooks before committing the project.
+
 ## Development
 
 ```sh

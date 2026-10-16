@@ -575,8 +575,18 @@ def test_inspect_sprite_reports_frame_content_and_dimensions(tmp_path):
 
     result = project.inspect_sprite("spr_portrait")
     assert result["metadata_size"] == [8, 6]
+    assert result["origin"] == [4, 3]
     assert result["frames"][0]["pixel_size"] == [8, 6]
     assert result["frames"][0]["visible_bounds"] == [2, 1, 6, 5]
+
+    assert project.set_sprite_origin("spr_portrait", 4, 5) == {
+        "name": "spr_portrait", "x": 4, "y": 5
+    }
+    metadata = project.get_resource("spr_portrait")["metadata"]
+    assert metadata["origin"] == 9
+    assert project.inspect_sprite("spr_portrait")["origin"] == [4, 5]
+    with pytest.raises(ValueError, match="within its pixel bounds"):
+        project.set_sprite_origin("spr_portrait", 4, 6)
 
 
 def test_replace_sprite_trims_and_resizes_without_losing_reference(tmp_path):

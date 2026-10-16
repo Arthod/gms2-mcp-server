@@ -35,6 +35,12 @@ def inspect_sprite(project_file: str, name: str) -> dict:
 
 
 @server.tool()
+def set_sprite_origin(project_file: str, name: str, x: int, y: int) -> dict:
+    """Set a sprite's origin in native pixel coordinates, such as its map-pin tip."""
+    return GameMakerProject(project_file).set_sprite_origin(name, x, y)
+
+
+@server.tool()
 def read_gml(project_file: str, relative_path: str) -> str:
     """Read a .gml source file in a GameMaker project."""
     return GameMakerProject(project_file).read_gml(relative_path)

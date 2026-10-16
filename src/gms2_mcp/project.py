@@ -405,8 +405,21 @@ class GameMakerProject:
                 })
         return {
             "name": name, "metadata_size": [data["width"], data["height"]],
+            "origin": [data["sequence"]["xorigin"], data["sequence"]["yorigin"]],
             "frames": frames,
         }
+
+    def set_sprite_origin(self, name: str, x: int, y: int) -> dict[str, int | str]:
+        """Set a sprite's custom origin in native pixel coordinates."""
+        sprite, data = self._typed_resource_data(name, "GMSprite")
+        if (type(x) is not int or type(y) is not int
+                or not 0 <= x < data["width"] or not 0 <= y < data["height"]):
+            raise ValueError("Sprite origin must be within its pixel bounds")
+        data["origin"] = 9  # GameMaker's custom origin mode.
+        data["sequence"]["xorigin"] = x
+        data["sequence"]["yorigin"] = y
+        _write_yy(self._inside_project(sprite["path"]), data)
+        return {"name": name, "x": x, "y": y}
 
     def read_gml(self, relative_path: str) -> str:
         """Read a GML file within the project."""

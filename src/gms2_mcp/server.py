@@ -160,7 +160,7 @@ def create_sprites_from_regions(
     target_width: int | None = None, target_height: int | None = None,
     trim_transparent: bool = False,
 ) -> dict:
-    """Import multiple named PNG atlas rectangles as separate sprites."""
+    """Import named atlas rectangles; each may include origin_x and origin_y."""
     return GameMakerProject(project_file).create_sprites_from_regions(
         image_path, regions, target_width, target_height, trim_transparent,
     )

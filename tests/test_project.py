@@ -246,6 +246,19 @@ def test_create_sprites_from_regions_validates_before_import(tmp_path):
     with Image.open(next((tmp_path / "sprites/spr_blue").glob("*.png"))) as cropped:
         assert cropped.getpixel((0, 0)) == (0, 0, 255, 255)
 
+    custom = [{"name": "spr_pivot", "left": 0, "top": 0,
+               "width": 4, "height": 4, "origin_x": 1, "origin_y": 3}]
+    project.create_sprites_from_regions(str(source), custom)
+    sprite = project.get_resource("spr_pivot")["metadata"]
+    assert sprite["origin"] == 9
+    assert (sprite["sequence"]["xorigin"], sprite["sequence"]["yorigin"]) == (1, 3)
+
+    invalid_origin = [{"name": "spr_invalid_origin", "left": 0, "top": 0,
+                       "width": 4, "height": 4, "origin_x": 1}]
+    with pytest.raises(ValueError, match="origins must be paired"):
+        project.create_sprites_from_regions(str(source), invalid_origin)
+    assert not (tmp_path / "sprites/spr_invalid_origin").exists()
+
     invalid = [
         {"name": "spr_new", "left": 0, "top": 0, "width": 4, "height": 4},
         {"name": "spr_bad", "left": 7, "top": 0, "width": 4, "height": 4},

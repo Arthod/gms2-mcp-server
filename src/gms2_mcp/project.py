@@ -670,10 +670,11 @@ class GameMakerProject:
         )
         names: set[str] = set()
         for region in regions:
-            if not isinstance(region, dict) or set(region) != {
-                "name", "left", "top", "width", "height"
-            }:
-                raise ValueError("Each region needs name, left, top, width, and height")
+            required = {"name", "left", "top", "width", "height"}
+            origin_keys = {"origin_x", "origin_y"}
+            if (not isinstance(region, dict) or not required <= set(region)
+                    or set(region) - required not in (set(), origin_keys)):
+                raise ValueError("Each region needs name, left, top, width, and height; origins must be paired")
             name = region["name"]
             if not isinstance(name, str) or name in names:
                 raise ValueError("Sprite region names must be unique strings")
@@ -686,6 +687,15 @@ class GameMakerProject:
             if (left < 0 or top < 0 or width < 1 or height < 1
                     or left + width > source_width or top + height > source_height):
                 raise ValueError("Sprite region must fit within the source PNG")
+            if origin_keys <= set(region):
+                if trim_transparent and (target_width is None or target_height is None):
+                    raise ValueError("Custom origins with trimming need target dimensions")
+                final_width = target_width or width
+                final_height = target_height or height
+                x, y = region["origin_x"], region["origin_y"]
+                if (type(x) is not int or type(y) is not int
+                        or not 0 <= x < final_width or not 0 <= y < final_height):
+                    raise ValueError("Sprite origin must be within its pixel bounds")
         imported = []
         with tempfile.TemporaryDirectory() as temporary, Image.open(source) as image:
             for index, region in enumerate(regions):
@@ -693,10 +703,14 @@ class GameMakerProject:
                 left, top = region["left"], region["top"]
                 image.crop((left, top, left + region["width"],
                             top + region["height"])).save(frame)
-                imported.append(self.create_sprite(
+                sprite = self.create_sprite(
                     region["name"], [str(frame)], target_width=target_width,
                     target_height=target_height, trim_transparent=trim_transparent,
-                ))
+                )
+                if "origin_x" in region:
+                    self.set_sprite_origin(region["name"], region["origin_x"], region["origin_y"])
+                    sprite["origin"] = "custom"
+                imported.append(sprite)
         return {"sprites": imported}
 
     def replace_sprite_frames(

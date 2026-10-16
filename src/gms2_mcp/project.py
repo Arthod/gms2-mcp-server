@@ -1187,10 +1187,8 @@ class GameMakerProject:
         return {"room": room_name, "layer": layer_name,
                 "stretch": layer.get("stretch"), "colour": layer.get("colour")}
 
-    def create_room(
-        self, name: str, template_room_name: str, layout_only: bool = False,
-    ) -> dict[str, str]:
-        """Create a room from another room's settings and supported layers."""
+    def create_room_from_layout(self, name: str, template_room_name: str) -> dict[str, str]:
+        """Copy room settings and layer structure without instances or background sprites."""
         path = self._new_resource_directory(name, "rooms")
         _, template = self._room(template_room_name)
         if template.get("creationCodeFile"):
@@ -1200,18 +1198,12 @@ class GameMakerProject:
         for layer in template.get("layers", []):
             if layer.get("resourceType") not in {"GMRInstanceLayer", "GMRBackgroundLayer"}:
                 raise ValueError("Template room contains an unsupported layer type")
-            if not layout_only and (layer.get("instances") or layer.get("spriteId")):
-                raise ValueError("Template room must have empty layers")
-        if not layout_only and template.get("instanceCreationOrder"):
-            raise ValueError("Template room must have no instances")
-
-        if layout_only:
-            template["instanceCreationOrder"] = []
-            for layer in template["layers"]:
-                if layer["resourceType"] == "GMRInstanceLayer":
-                    layer["instances"] = []
-                else:
-                    layer["spriteId"] = None
+        template["instanceCreationOrder"] = []
+        for layer in template["layers"]:
+            if layer["resourceType"] == "GMRInstanceLayer":
+                layer["instances"] = []
+            else:
+                layer["spriteId"] = None
 
         template["name"] = name
         template["%Name"] = name

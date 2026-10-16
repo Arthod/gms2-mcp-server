@@ -28,6 +28,8 @@ def test_list_resources_over_mcp(tmp_path):
             assert discovered["delete_empty_asset_group"].annotations.destructive_hint is True
             assert discovered["set_room_background_properties"].annotations.destructive_hint is True
             assert discovered["set_sprite_playback_speed"].annotations.destructive_hint is True
+            assert "create_room_from_layout" in discovered
+            assert "create_room" not in discovered
             result = await client.call_tool(
                 "list_resources", {"project_file": str(project_file)}
             )

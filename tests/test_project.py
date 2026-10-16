@@ -616,7 +616,7 @@ def test_create_room_from_empty_template(tmp_path):
     project_file.write_text(json.dumps(project_data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    created = project.create_room("Arena", "Room1")
+    created = project.create_room_from_layout("Arena", "Room1")
     assert created["path"] == "rooms/Arena/Arena.yy"
     room = project.get_resource("Arena")["metadata"]
     assert room["name"] == "Arena"
@@ -648,9 +648,7 @@ def test_create_room_from_populated_layout_and_set_start_room(tmp_path):
     project_file.write_text(json.dumps(project_data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    with pytest.raises(ValueError, match="empty layers"):
-        project.create_room("Ludus", "Arena")
-    project.create_room("Ludus", "Arena", layout_only=True)
+    project.create_room_from_layout("Ludus", "Arena")
     ludus = project.get_resource("Ludus")["metadata"]
     assert ludus["instanceCreationOrder"] == []
     assert ludus["layers"][0]["instances"] == []

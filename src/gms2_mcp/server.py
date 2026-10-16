@@ -133,11 +133,9 @@ def create_object(project_file: str, name: str) -> dict:
 
 
 @server.tool(annotations=WRITE)
-def create_room(
-    project_file: str, name: str, template_room_name: str, layout_only: bool = False,
-) -> dict:
-    """Create a room from another room; optionally copy only its layout."""
-    return GameMakerProject(project_file).create_room(name, template_room_name, layout_only)
+def create_room_from_layout(project_file: str, name: str, template_room_name: str) -> dict:
+    """Copy room settings and layers, leaving instances and background sprites empty."""
+    return GameMakerProject(project_file).create_room_from_layout(name, template_room_name)
 
 
 @server.tool(annotations=WRITE)

@@ -67,6 +67,8 @@ For equipment that changes at runtime, import an unarmed body and each wearable 
 
 For a new system such as character traits, create one script for the data rules and use `replace_gml_batch` to connect creation, save loading, UI, and gameplay. Add a normalization step when loading older saves so newly required fields are populated before any screen or object reads them. Run `validate_project` and compile the game after the edit; project validation checks linked files but cannot verify GML behavior or save migrations.
 
+Keep temporary simulation state, such as a fighter's current resolve, on the active object and keep lasting traits in saved campaign data. Put shared reactions in one GML script so both player-controlled and AI-controlled instances use the same rules, then expose a small read function for UI feedback. This makes it easier to inspect the behavior without duplicating combat logic across object events.
+
 ## Development
 
 ```sh

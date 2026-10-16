@@ -73,6 +73,50 @@ def test_rename_resources_rejects_collisions_without_changes(tmp_path):
     assert (tmp_path / "objects/obj_player/obj_player.yy").is_file()
 
 
+def test_organize_sprites_creates_nested_groups_without_moving_images(tmp_path):
+    from PIL import Image
+
+    project_file = make_project(tmp_path)
+    data = read_yy(project_file)
+    data["Folders"] = [{"folderPath": "folders/Sprites.yy", "name": "Sprites"}]
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    order_file = project_file.with_suffix(".resource_order")
+    order_file.write_text('{"FolderOrderSettings":['
+                          '{"name":"Sprites","order":1,"path":"folders/Sprites.yy"}]}',
+                          encoding="utf-8")
+    image = tmp_path / "source.png"
+    Image.new("RGBA", (4, 4), "red").save(image)
+    project = GameMakerProject(project_file)
+    project.create_sprite("spr_hero", [str(image)])
+    project.create_sprite("spr_rival", [str(image)])
+    original_pngs = sorted((tmp_path / "sprites").rglob("*.png"))
+    groups = {"spr_hero": "Characters/Fighters/Body",
+              "spr_rival": "Characters/Fighters/Body"}
+
+    assert project.organize_sprites(groups, dry_run=True) == {
+        "sprites": 2, "groups_created": 3, "dry_run": True}
+    assert len(read_yy(project_file)["Folders"]) == 1
+    assert project.organize_sprites(groups)["groups_created"] == 3
+    assert len(read_yy(project_file)["Folders"]) == 4
+    assert len(read_yy(order_file)["FolderOrderSettings"]) == 4
+    assert project.get_resource("spr_hero")["metadata"]["parent"] == {
+        "name": "Body", "path": "folders/Sprites/Characters/Fighters/Body.yy"}
+    assert sorted((tmp_path / "sprites").rglob("*.png")) == original_pngs
+    assert project.validate_project()["issues"] == []
+    assert project.organize_sprites(groups, dry_run=True)["groups_created"] == 0
+
+
+def test_organize_sprites_rejects_invalid_group_before_writing(tmp_path):
+    project_file = make_project(tmp_path)
+    data = read_yy(project_file)
+    data["Folders"] = [{"folderPath": "folders/Sprites.yy", "name": "Sprites"}]
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    original = project_file.read_bytes()
+    with pytest.raises(ValueError, match="Invalid sprite group path"):
+        GameMakerProject(project_file).organize_sprites({"obj_player": "../Outside"})
+    assert project_file.read_bytes() == original
+
+
 def test_validate_project_reports_missing_and_mismatched_sprite_files(tmp_path):
     from PIL import Image
 

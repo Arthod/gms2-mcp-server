@@ -40,6 +40,14 @@ def rename_resources(
     return GameMakerProject(project_file).rename_resources(renames, dry_run)
 
 
+@server.tool(annotations=REPLACE)
+def organize_sprites(
+    project_file: str, assignments: dict[str, str], dry_run: bool = False
+) -> dict:
+    """Group sprites in the GameMaker Asset Browser using paths below Sprites."""
+    return GameMakerProject(project_file).organize_sprites(assignments, dry_run)
+
+
 @server.tool(annotations=READ_ONLY)
 def inspect_sprite(project_file: str, name: str) -> dict:
     """Report sprite metadata size, actual PNG sizes, and visible pixel bounds."""

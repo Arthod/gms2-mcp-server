@@ -515,6 +515,75 @@ class GameMakerProject:
             raise
         return result
 
+    def organize_sprites(self, assignments: dict[str, str], dry_run: bool = False) -> dict:
+        """Place sprites in nested Asset Browser groups beneath Sprites."""
+        if not isinstance(assignments, dict) or not assignments:
+            raise ValueError("Provide sprite names mapped to group paths")
+        project = read_yy(self.file)
+        folders = project.get("Folders", [])
+        known = {folder["folderPath"] for folder in folders}
+        if "folders/Sprites.yy" not in known:
+            raise ValueError("Project has no Sprites asset group")
+
+        groups: set[str] = set()
+        sprites: dict[Path, dict[str, Any]] = {}
+        for name, group in assignments.items():
+            if not isinstance(group, str) or not group:
+                raise ValueError(f"Invalid group for {name}")
+            parts = group.split("/")
+            if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_ ]*", part)
+                   for part in parts):
+                raise ValueError(f"Invalid sprite group path: {group}")
+            reference, data = self._typed_resource_data(name, "GMSprite")
+            sprites[self._inside_project(reference["path"])] = data
+            for depth in range(1, len(parts) + 1):
+                groups.add("folders/Sprites/" + "/".join(parts[:depth]) + ".yy")
+            data["parent"] = {"name": parts[-1],
+                              "path": "folders/Sprites/" + group + ".yy"}
+
+        additions = sorted(groups - known, key=lambda path: (path.count("/"), path))
+        for path in additions:
+            parent = path.rsplit("/", 1)[0] + ".yy"
+            if parent not in known and parent not in additions:
+                raise ValueError(f"Missing parent group for {path}")
+        result = {"sprites": len(sprites), "groups_created": len(additions),
+                  "dry_run": dry_run}
+        if dry_run:
+            return result
+
+        project_raw = self.file.read_bytes()
+        project_bom = b"\xef\xbb\xbf" if project_raw.startswith(b"\xef\xbb\xbf") else b""
+        source = project_raw[len(project_bom):].decode("utf-8")
+        order_file = self.file.with_suffix(".resource_order")
+        order_raw = order_file.read_bytes() if order_file.exists() else None
+        order_bom = (b"\xef\xbb\xbf" if order_raw and order_raw.startswith(b"\xef\xbb\xbf")
+                     else b"")
+        order_source = order_raw[len(order_bom):].decode("utf-8") if order_raw else None
+        order_entries = read_yy(order_file).get("FolderOrderSettings", []) if order_source else []
+        for path in additions:
+            name = Path(path).stem
+            folder = {"$GMFolder": "", "%Name": name, "folderPath": path,
+                      "name": name, "resourceType": "GMFolder",
+                      "resourceVersion": "2.0"}
+            source = _append_yy_array_source(source, self.file, "Folders", folder, 0)
+            if order_source is not None:
+                parent = path.rsplit("/", 1)[0]
+                sibling_orders = [item["order"] for item in order_entries
+                                  if item["path"].rsplit("/", 1)[0] == parent]
+                order = max(sibling_orders, default=0) + 1
+                entry = {"name": name, "order": order, "path": path}
+                order_entries.append(entry)
+                order_source = _append_yy_array_source(
+                    order_source, order_file, "FolderOrderSettings", entry, 0)
+
+        changes = {self.file: project_bom + source.encode("utf-8")}
+        if order_source is not None:
+            changes[order_file] = order_bom + order_source.encode("utf-8")
+        for path, data in sprites.items():
+            changes[path] = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        _write_many(changes)
+        return result
+
     def inspect_sprite(self, name: str) -> dict[str, Any]:
         """Compare sprite metadata with PNG dimensions and visible pixel bounds."""
         resource, data = self._typed_resource_data(name, "GMSprite")

@@ -39,7 +39,7 @@ Every tool takes `project_file`: an absolute path to an existing `.yyp` file, fo
 | Objects | `create_object`, `set_object_sprite`, `set_object_event`, `remove_object_event` | Create an empty object, then assign its sprite and events separately. Removal currently supports Draw and Draw GUI. |
 | Resource names | `find_resource_references`, `preview_resource_renames`, `rename_resources` | Find exact name text, preview every directory move and text diff, then rename sprites or objects. `rename_resources` also supports `dry_run`. |
 | Asset groups | `list_asset_groups`, `create_asset_group`, `move_resource_to_group`, `delete_empty_asset_group` | Inspect groups, create one child group, move one resource to an existing group, or remove an empty group. Resource files stay in place. |
-| Rooms | `create_room`, `set_start_room`, `set_room_background`, `list_instances`, `place_instance`, `move_instance` | Clone a room, change launch order/background, and manage instance positions. |
+| Rooms | `create_room`, `set_start_room`, `set_room_background`, `set_room_background_properties`, `list_instances`, `place_instance`, `move_instance` | Clone a room, choose a named background layer and sprite, change its display settings, and manage instances. |
 
 Tools are annotated as read or write operations for MCP clients. These hints describe effects; they are not an access-control boundary.
 
@@ -62,6 +62,7 @@ Tools are annotated as read or write operations for MCP clients. These hints des
 - `create_object` only registers an empty object. Use `set_object_sprite` to choose its appearance and `set_object_event` once per Create, Step, Draw, or Draw GUI event. Each change is a separate, inspectable call.
 - Before renaming, use `find_resource_references` for one name or `preview_resource_renames` for an old-to-new mapping. The preview and write use the same plan and report per-file unified diffs and resource-directory moves. Matching is textual, so inspect comments and string literals in the preview; dynamically constructed names still need manual edits.
 - `create_room` clones an existing room's settings and currently accepts only instance and background layers. `layout_only=true` clears instances and background sprites in the copy. `place_instance` requires an existing instance layer, defaulting to `Instances`.
+- `set_room_background` assigns a sprite to the named background layer without changing stretch or colour. Use `set_room_background_properties` to change either setting explicitly; `colour` is GameMaker's unsigned colour integer.
 - `validate_project` checks resource metadata references, script GML, supported object-event GML, and sprite frame/layer PNG dimensions. It reports issues without changing files.
 
 ### Layered character art

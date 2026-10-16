@@ -1121,19 +1121,46 @@ class GameMakerProject:
         path = self._inside_project(room["path"])
         return path, metadata
 
-    def set_room_background(self, room_name: str, sprite_name: str) -> dict[str, str]:
-        """Stretch a sprite across an existing room's background layer."""
+    @staticmethod
+    def _background_layer(room: dict[str, Any], layer_name: str) -> dict[str, Any]:
+        matches = [layer for layer in room.get("layers", [])
+                   if layer.get("resourceType") == "GMRBackgroundLayer"
+                   and layer.get("name") == layer_name]
+        if len(matches) != 1:
+            raise ValueError(f"Background layer not found or ambiguous: {layer_name}")
+        return matches[0]
+
+    def set_room_background(
+        self, room_name: str, layer_name: str, sprite_name: str,
+    ) -> dict[str, str]:
+        """Assign a sprite to one named background layer without changing its settings."""
         sprite = self._typed_resource(sprite_name, "GMSprite")
         path, room = self._room(room_name)
-        layer = next((item for item in room.get("layers", [])
-                      if item.get("resourceType") == "GMRBackgroundLayer"), None)
-        if layer is None:
-            raise ValueError(f"Room has no background layer: {room_name}")
+        layer = self._background_layer(room, layer_name)
         layer["spriteId"] = {"name": sprite_name, "path": sprite["path"]}
-        layer["stretch"] = True
-        layer["colour"] = 4294967295
         _write_yy(path, room)
-        return {"room": room_name, "sprite": sprite_name}
+        return {"room": room_name, "layer": layer_name, "sprite": sprite_name}
+
+    def set_room_background_properties(
+        self, room_name: str, layer_name: str,
+        stretch: bool | None = None, colour: int | None = None,
+    ) -> dict[str, Any]:
+        """Change only the specified display properties of a background layer."""
+        if stretch is None and colour is None:
+            raise ValueError("Specify stretch or colour")
+        if stretch is not None and type(stretch) is not bool:
+            raise ValueError("Stretch must be a boolean")
+        if colour is not None and (type(colour) is not int or not 0 <= colour <= 0xFFFFFFFF):
+            raise ValueError("Colour must be a GameMaker colour integer from 0 to 4294967295")
+        path, room = self._room(room_name)
+        layer = self._background_layer(room, layer_name)
+        if stretch is not None:
+            layer["stretch"] = stretch
+        if colour is not None:
+            layer["colour"] = colour
+        _write_yy(path, room)
+        return {"room": room_name, "layer": layer_name,
+                "stretch": layer.get("stretch"), "colour": layer.get("colour")}
 
     def create_room(
         self, name: str, template_room_name: str, layout_only: bool = False,

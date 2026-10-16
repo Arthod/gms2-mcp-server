@@ -147,9 +147,22 @@ def set_start_room(project_file: str, room_name: str) -> dict:
 
 
 @server.tool(annotations=REPLACE)
-def set_room_background(project_file: str, room_name: str, sprite_name: str) -> dict:
-    """Stretch a sprite across an existing room background layer."""
-    return GameMakerProject(project_file).set_room_background(room_name, sprite_name)
+def set_room_background(
+    project_file: str, room_name: str, layer_name: str, sprite_name: str,
+) -> dict:
+    """Assign a sprite to a named room background layer, preserving display settings."""
+    return GameMakerProject(project_file).set_room_background(room_name, layer_name, sprite_name)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_background_properties(
+    project_file: str, room_name: str, layer_name: str,
+    stretch: bool | None = None, colour: int | None = None,
+) -> dict:
+    """Set stretch and/or GameMaker colour on one named room background layer."""
+    return GameMakerProject(project_file).set_room_background_properties(
+        room_name, layer_name, stretch, colour
+    )
 
 
 @server.tool(annotations=WRITE)

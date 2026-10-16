@@ -513,10 +513,12 @@ def test_sets_room_background(tmp_path):
     room_dir.mkdir(parents=True)
     sprite_dir.mkdir(parents=True)
     (room_dir / "Room1.yy").write_text(json.dumps({
-        "resourceType": "GMRoom", "layers": [{
-            "resourceType": "GMRBackgroundLayer", "spriteId": None,
-            "stretch": False, "colour": 4278190080,
-        }],
+        "resourceType": "GMRoom", "layers": [
+            {"name": "Background", "resourceType": "GMRBackgroundLayer",
+             "spriteId": None, "stretch": False, "colour": 4278190080},
+            {"name": "Sky", "resourceType": "GMRBackgroundLayer",
+             "spriteId": None, "stretch": True, "colour": 4294967295},
+        ],
     }), encoding="utf-8")
     (sprite_dir / "spr_floor.yy").write_text('{"resourceType":"GMSprite"}', encoding="utf-8")
     data = read_yy(project_file)
@@ -527,11 +529,30 @@ def test_sets_room_background(tmp_path):
     project_file.write_text(json.dumps(data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    project.set_room_background("Room1", "spr_floor")
+    project.set_room_background("Room1", "Background", "spr_floor")
     layer = read_yy(room_dir / "Room1.yy")["layers"][0]
     assert layer["spriteId"]["name"] == "spr_floor"
+    assert layer["stretch"] is False
+    assert layer["colour"] == 4278190080
+    assert read_yy(room_dir / "Room1.yy")["layers"][1]["spriteId"] is None
+
+    project.set_room_background_properties("Room1", "Background", stretch=True)
+    layer = read_yy(room_dir / "Room1.yy")["layers"][0]
     assert layer["stretch"] is True
-    assert layer["colour"] == 4294967295
+    assert layer["colour"] == 4278190080
+    project.set_room_background_properties("Room1", "Background", colour=4294967295)
+    assert read_yy(room_dir / "Room1.yy")["layers"][0]["colour"] == 4294967295
+
+    original = (room_dir / "Room1.yy").read_bytes()
+    with pytest.raises(ValueError, match="not found"):
+        project.set_room_background("Room1", "Missing", "spr_floor")
+    with pytest.raises(ValueError, match="Specify"):
+        project.set_room_background_properties("Room1", "Background")
+    with pytest.raises(ValueError, match="boolean"):
+        project.set_room_background_properties("Room1", "Background", stretch=1)
+    with pytest.raises(ValueError, match="colour integer"):
+        project.set_room_background_properties("Room1", "Background", colour=-1)
+    assert (room_dir / "Room1.yy").read_bytes() == original
 
 
 def test_appends_to_formatted_room_without_trailing_commas(tmp_path):

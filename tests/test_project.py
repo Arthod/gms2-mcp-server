@@ -229,6 +229,32 @@ def test_create_sprite_from_region_crops_atlas(tmp_path):
         project.create_sprite_from_region("spr_bad", str(source), 7, 0, 4, 4)
 
 
+def test_create_sprites_from_regions_validates_before_import(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "atlas.png"
+    image = Image.new("RGBA", (8, 4), "red")
+    image.paste("blue", (4, 0, 8, 4))
+    image.save(source)
+    regions = [
+        {"name": "spr_red", "left": 0, "top": 0, "width": 4, "height": 4},
+        {"name": "spr_blue", "left": 4, "top": 0, "width": 4, "height": 4},
+    ]
+    result = project.create_sprites_from_regions(str(source), regions)
+    assert [sprite["name"] for sprite in result["sprites"]] == ["spr_red", "spr_blue"]
+    with Image.open(next((tmp_path / "sprites/spr_blue").glob("*.png"))) as cropped:
+        assert cropped.getpixel((0, 0)) == (0, 0, 255, 255)
+
+    invalid = [
+        {"name": "spr_new", "left": 0, "top": 0, "width": 4, "height": 4},
+        {"name": "spr_bad", "left": 7, "top": 0, "width": 4, "height": 4},
+    ]
+    with pytest.raises(ValueError, match="within the source"):
+        project.create_sprites_from_regions(str(source), invalid)
+    assert not (tmp_path / "sprites/spr_new").exists()
+
+
 def test_create_script(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     code = "function answer() { return 42; }\n"

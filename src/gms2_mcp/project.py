@@ -655,6 +655,47 @@ class GameMakerProject:
                 target_height=target_height, trim_transparent=trim_transparent,
             )
 
+    def create_sprites_from_regions(
+        self, image_path: str, regions: list[dict[str, Any]],
+        target_width: int | None = None, target_height: int | None = None,
+        trim_transparent: bool = False,
+    ) -> dict[str, Any]:
+        """Import named atlas regions as independent sprites in one operation."""
+        if not regions:
+            raise ValueError("At least one sprite region is required")
+        source = Path(image_path).expanduser().resolve()
+        source_width, source_height = png_size(source)
+        names: set[str] = set()
+        for region in regions:
+            if not isinstance(region, dict) or set(region) != {
+                "name", "left", "top", "width", "height"
+            }:
+                raise ValueError("Each region needs name, left, top, width, and height")
+            name = region["name"]
+            if not isinstance(name, str) or name in names:
+                raise ValueError("Sprite region names must be unique strings")
+            self._new_resource_directory(name, "sprites")
+            names.add(name)
+            left, top = region["left"], region["top"]
+            width, height = region["width"], region["height"]
+            if any(type(value) is not int for value in (left, top, width, height)):
+                raise ValueError("Sprite region coordinates must be integers")
+            if (left < 0 or top < 0 or width < 1 or height < 1
+                    or left + width > source_width or top + height > source_height):
+                raise ValueError("Sprite region must fit within the source PNG")
+        imported = []
+        with tempfile.TemporaryDirectory() as temporary, Image.open(source) as image:
+            for index, region in enumerate(regions):
+                frame = Path(temporary) / f"region_{index}.png"
+                left, top = region["left"], region["top"]
+                image.crop((left, top, left + region["width"],
+                            top + region["height"])).save(frame)
+                imported.append(self.create_sprite(
+                    region["name"], [str(frame)], target_width=target_width,
+                    target_height=target_height, trim_transparent=trim_transparent,
+                ))
+        return {"sprites": imported}
+
     def replace_sprite_frames(
         self, name: str, image_paths: list[str], fps: float = 8.0,
         trim_transparent: bool = False,

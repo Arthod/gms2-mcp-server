@@ -154,6 +154,18 @@ def create_sprite_from_region(
     )
 
 
+@server.tool(annotations=WRITE)
+def create_sprites_from_regions(
+    project_file: str, image_path: str, regions: list[dict],
+    target_width: int | None = None, target_height: int | None = None,
+    trim_transparent: bool = False,
+) -> dict:
+    """Import multiple named PNG atlas rectangles as separate sprites."""
+    return GameMakerProject(project_file).create_sprites_from_regions(
+        image_path, regions, target_width, target_height, trim_transparent,
+    )
+
+
 @server.tool(annotations=REPLACE)
 def replace_sprite_frames(
     project_file: str, name: str, image_paths: list[str], fps: float = 8.0,

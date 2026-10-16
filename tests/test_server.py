@@ -16,10 +16,12 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 32
+            assert len(discovered) == 34
             assert discovered["list_resources"].annotations.read_only_hint is True
             assert discovered["replace_gml"].annotations.destructive_hint is True
             assert discovered["rename_resources"].annotations.destructive_hint is True
+            assert discovered["find_resource_references"].annotations.read_only_hint is True
+            assert discovered["preview_resource_renames"].annotations.read_only_hint is True
             assert discovered["list_asset_groups"].annotations.read_only_hint is True
             assert discovered["create_asset_group"].annotations.destructive_hint is False
             assert discovered["move_resource_to_group"].annotations.destructive_hint is True

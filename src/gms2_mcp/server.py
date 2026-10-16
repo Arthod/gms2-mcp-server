@@ -41,6 +41,18 @@ def rename_resources(
 
 
 @server.tool(annotations=READ_ONLY)
+def find_resource_references(project_file: str, name: str) -> list[dict]:
+    """Find exact resource-name text in project metadata and GML, including comments."""
+    return GameMakerProject(project_file).find_resource_references(name)
+
+
+@server.tool(annotations=READ_ONLY)
+def preview_resource_renames(project_file: str, renames: dict[str, str]) -> dict:
+    """Preview the exact text diffs and directory moves for a resource rename."""
+    return GameMakerProject(project_file).preview_resource_renames(renames)
+
+
+@server.tool(annotations=READ_ONLY)
 def list_asset_groups(project_file: str) -> list[dict[str, str]]:
     """List Asset Browser groups with their exact folder paths."""
     return GameMakerProject(project_file).list_asset_groups()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -466,8 +467,35 @@ class GameMakerProject:
             raise ValueError(f"Resource not found: {name}")
         return {"path": resource["path"], "metadata": read_yy(self._inside_project(resource["path"]))}
 
-    def rename_resources(self, renames: dict[str, str], dry_run: bool = False) -> dict:
-        """Rename sprites and objects, including project links and literal GML references."""
+    def _project_text_files(self) -> Iterator[Path]:
+        for directory, subdirs, filenames in os.walk(self.root):
+            subdirs[:] = sorted(name for name in subdirs
+                                if name not in {".git", ".venv", "node_modules", "output"})
+            for filename in sorted(filenames):
+                path = Path(directory) / filename
+                if path.suffix.lower() in {".yy", ".yyp", ".gml"}:
+                    yield path
+
+    def find_resource_references(self, name: str) -> list[dict[str, Any]]:
+        """Find exact identifier text in project metadata and GML."""
+        _resource_name(name)
+        if self._resource_reference(name) is None:
+            raise ValueError(f"Resource not found: {name}")
+        pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+        references = []
+        for path in self._project_text_files():
+            source = path.read_text(encoding="utf-8-sig")
+            relative = path.relative_to(self.root).as_posix()
+            for line, content in enumerate(source.splitlines(), 1):
+                for match in pattern.finditer(content):
+                    references.append({"path": relative, "line": line,
+                                       "column": match.start() + 1, "text": content})
+        return references
+
+    def _plan_resource_renames(
+        self, renames: dict[str, str],
+    ) -> tuple[list[tuple[Path, Path, Path, Path]], dict[Path, bytes], dict[str, Any]]:
+        """Validate a rename and stage the same file edits used by preview and write."""
         if not isinstance(renames, dict) or not renames:
             raise ValueError("Provide at least one old-to-new resource name")
         if len(set(renames.values())) != len(renames):
@@ -497,34 +525,51 @@ class GameMakerProject:
                            + "|".join(re.escape(name) for name in sorted(renames, key=len, reverse=True))
                            + r")(?![A-Za-z0-9_])")
         changes: dict[Path, bytes] = {}
+        edits = []
         references = 0
-        for directory, subdirs, filenames in os.walk(self.root):
-            subdirs[:] = [name for name in subdirs
-                          if name not in {".git", ".venv", "node_modules", "output"}]
-            for filename in filenames:
-                path = Path(directory) / filename
-                if path.suffix.lower() not in {".yy", ".yyp", ".gml"}:
-                    continue
-                original = path.read_bytes()
-                bom = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
-                source = original[len(bom):].decode("utf-8")
-                updated, count = names.subn(lambda match: renames[match.group()], source)
-                references += count
-                target = path
-                for old_dir, new_dir, old_metadata, new_metadata in moves:
-                    if path == old_metadata:
-                        target = new_metadata
-                        break
-                    if path.is_relative_to(old_dir):
-                        target = new_dir / path.relative_to(old_dir)
-                        break
-                if count or target != path:
-                    changes[target] = bom + updated.encode("utf-8")
+        for path in self._project_text_files():
+            original = path.read_bytes()
+            bom = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
+            source = original[len(bom):].decode("utf-8")
+            updated, count = names.subn(lambda match: renames[match.group()], source)
+            references += count
+            target = path
+            for old_dir, new_dir, old_metadata, new_metadata in moves:
+                if path == old_metadata:
+                    target = new_metadata
+                    break
+                if path.is_relative_to(old_dir):
+                    target = new_dir / path.relative_to(old_dir)
+                    break
+            if count or target != path:
+                changes[target] = bom + updated.encode("utf-8")
+                before = path.relative_to(self.root).as_posix()
+                after = target.relative_to(self.root).as_posix()
+                diff = "\n".join(difflib.unified_diff(
+                    source.splitlines(), updated.splitlines(),
+                    fromfile=before, tofile=after, lineterm="",
+                ))
+                edits.append({"before": before, "after": after,
+                              "replacements": count, "diff": diff})
 
         result = {"resources": len(moves), "files": len(changes),
-                  "references": references, "dry_run": dry_run}
+                  "references": references,
+                  "moves": [{"before": old_dir.relative_to(self.root).as_posix(),
+                             "after": new_dir.relative_to(self.root).as_posix()}
+                            for old_dir, new_dir, _, _ in moves],
+                  "edits": edits}
+        return moves, changes, result
+
+    def preview_resource_renames(self, renames: dict[str, str]) -> dict[str, Any]:
+        """Show exact text diffs and directory moves without changing the project."""
+        _, _, result = self._plan_resource_renames(renames)
+        return result
+
+    def rename_resources(self, renames: dict[str, str], dry_run: bool = False) -> dict:
+        """Rename sprites and objects using the same plan exposed by preview."""
+        moves, changes, result = self._plan_resource_renames(renames)
         if dry_run:
-            return result
+            return {**result, "dry_run": True}
         moved_dirs: list[tuple[Path, Path]] = []
         moved_files: list[tuple[Path, Path]] = []
         try:
@@ -542,7 +587,7 @@ class GameMakerProject:
             for old_dir, new_dir in reversed(moved_dirs):
                 new_dir.rename(old_dir)
             raise
-        return result
+        return {**result, "dry_run": False}
 
     def list_asset_groups(self) -> list[dict[str, str]]:
         """List Asset Browser groups by their exact GameMaker folder paths."""

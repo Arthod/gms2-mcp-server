@@ -48,11 +48,30 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
                     '"path":"objects/obj_player/obj_player.yy"}}', encoding="utf-8")
     names = {"obj_player": "obj_bout_fighter", "spr_item_1": "spr_item_open_helm"}
 
+    references = project.find_resource_references("spr_item_1")
+    assert any(item["path"] == "objects/obj_player/Create_0.gml"
+               and item["line"] == 1 and item["column"] == 16
+               for item in references)
+    assert not any(item["path"] == "objects/obj_player/Create_0.gml"
+                   and item["line"] == 2 for item in references)
+    details = project.preview_resource_renames(names)
+    assert details["resources"] == 2
+    assert {move["before"] for move in details["moves"]} == {
+        "objects/obj_player", "sprites/spr_item_1"}
+    assert any(edit["before"] == "room.yy" and edit["after"] == "room.yy"
+               and '+{"objectId":{"name":"obj_bout_fighter"' in edit["diff"]
+               for edit in details["edits"])
+    assert any(edit["before"] == "objects/obj_player/Create_0.gml"
+               and edit["after"] == "objects/obj_bout_fighter/Create_0.gml"
+               and "spr_item_open_helm" in edit["diff"]
+               for edit in details["edits"])
     preview = project.rename_resources(names, dry_run=True)
     assert preview["resources"] == 2 and preview["dry_run"] is True
+    assert preview["edits"] == details["edits"]
     assert source.exists()
     result = project.rename_resources(names)
     assert result["resources"] == 2 and result["dry_run"] is False
+    assert result["edits"] == details["edits"]
     assert not (tmp_path / "objects/obj_player").exists()
     assert not (tmp_path / "sprites/spr_item_1").exists()
     code = (tmp_path / "objects/obj_bout_fighter/Create_0.gml").read_text()
@@ -68,7 +87,11 @@ def test_rename_resources_rejects_collisions_without_changes(tmp_path):
     project.create_object("obj_rival")
     original = (tmp_path / "demo.yyp").read_bytes()
     with pytest.raises(ValueError, match="already exists"):
+        project.preview_resource_renames({"obj_player": "obj_rival"})
+    with pytest.raises(ValueError, match="already exists"):
         project.rename_resources({"obj_player": "obj_rival"})
+    with pytest.raises(ValueError, match="Resource not found"):
+        project.find_resource_references("obj_missing")
     assert (tmp_path / "demo.yyp").read_bytes() == original
     assert (tmp_path / "objects/obj_player/obj_player.yy").is_file()
 

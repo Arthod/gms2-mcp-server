@@ -634,6 +634,27 @@ class GameMakerProject:
                 name, frames, fps, target_width, target_height, trim_transparent
             )
 
+    def create_sprite_from_region(
+        self, name: str, image_path: str, left: int, top: int,
+        width: int, height: int, target_width: int | None = None,
+        target_height: int | None = None, trim_transparent: bool = False,
+    ) -> dict[str, Any]:
+        """Import one rectangular PNG region as a sprite."""
+        if any(type(value) is not int for value in (left, top, width, height)):
+            raise ValueError("Sprite region coordinates must be integers")
+        source = Path(image_path).expanduser().resolve()
+        source_width, source_height = png_size(source)
+        if (left < 0 or top < 0 or width < 1 or height < 1
+                or left + width > source_width or top + height > source_height):
+            raise ValueError("Sprite region must fit within the source PNG")
+        with tempfile.TemporaryDirectory() as temporary, Image.open(source) as image:
+            frame = Path(temporary) / "region.png"
+            image.crop((left, top, left + width, top + height)).save(frame)
+            return self.create_sprite(
+                name, [str(frame)], target_width=target_width,
+                target_height=target_height, trim_transparent=trim_transparent,
+            )
+
     def replace_sprite_frames(
         self, name: str, image_paths: list[str], fps: float = 8.0,
         trim_transparent: bool = False,

@@ -140,6 +140,20 @@ def create_sprite_from_sheet(
     )
 
 
+@server.tool(annotations=WRITE)
+def create_sprite_from_region(
+    project_file: str, name: str, image_path: str,
+    left: int, top: int, width: int, height: int,
+    target_width: int | None = None, target_height: int | None = None,
+    trim_transparent: bool = False,
+) -> dict:
+    """Import a rectangular PNG atlas region as one sprite, with optional trimming."""
+    return GameMakerProject(project_file).create_sprite_from_region(
+        name, image_path, left, top, width, height,
+        target_width, target_height, trim_transparent,
+    )
+
+
 @server.tool(annotations=REPLACE)
 def replace_sprite_frames(
     project_file: str, name: str, image_paths: list[str], fps: float = 8.0,

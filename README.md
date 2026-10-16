@@ -35,7 +35,7 @@ Every tool takes `project_file`: an absolute path to an existing `.yyp` file, fo
 | Inspect | `list_resources`, `get_resource`, `validate_project` | List/read resource metadata and check linked files. |
 | GML | `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch` | Read or replace exact source snippets. Batch replacement supports `dry_run=true`. |
 | Scripts | `create_script`, `set_script_code` | Create a script or replace all its GML. |
-| Sprites | `create_sprite`, `create_sprite_from_sheet`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `resize_sprite` | Import PNG frames, inspect dimensions, set a pixel origin, or update frames. |
+| Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `resize_sprite` | Import PNG frames or an atlas region, inspect dimensions, set a pixel origin, or update frames. |
 | Objects | `create_object`, `set_object_sprite`, `set_object_event`, `remove_object_event` | Create objects and edit Create, Step, Draw, or Draw GUI code. Removal currently supports Draw and Draw GUI. |
 | Rooms | `create_room`, `set_start_room`, `set_room_background`, `list_instances`, `place_instance`, `move_instance` | Clone a room, change launch order/background, and manage instance positions. |
 
@@ -53,6 +53,7 @@ Tools are annotated as read or write operations for MCP clients. These hints des
 ### Sprite and room details
 
 - PNG frames in a `create_sprite` call must have the same size. New sprites use a centered origin. `target_width` and `target_height` resize with nearest-neighbor sampling; `trim_transparent` applies one shared crop across frames. `create_sprite_from_sheet` imports 1–32 cells in row-major order.
+- `create_sprite_from_region` crops one atlas rectangle (`left`, `top`, `width`, `height`) into an independent sprite. It accepts the same optional trimming and target dimensions as other sprite imports.
 - `set_sprite_origin` uses native pixel coordinates. `resize_sprite` changes both PNG and metadata dimensions. `replace_sprite_frames` preserves the sprite resource name, but replaces its frame IDs.
 - `create_room` clones an existing room's settings and currently accepts only instance and background layers. `layout_only=true` clears instances and background sprites in the copy. `place_instance` requires an existing instance layer, defaulting to `Instances`.
 - `validate_project` checks resource metadata references, script GML, supported object-event GML, and sprite frame/layer PNG dimensions. It reports issues without changing files.

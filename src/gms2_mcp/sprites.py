@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import struct
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 
 def png_size(path: Path) -> tuple[int, int]:
@@ -48,8 +51,8 @@ def sprite_metadata(name: str, width: int, height: int, frame_ids: list[str], fp
     }
     sequence = {
         "$GMSequence": "v1", "%Name": name, "autoRecord": True,
-        "backdropHeight": 768, "backdropImageOpacity": 0.5,
-        "backdropImagePath": "", "backdropWidth": 1366,
+        "backdropHeight": height, "backdropImageOpacity": 0.5,
+        "backdropImagePath": "", "backdropWidth": width,
         "backdropXOffset": 0.0, "backdropYOffset": 0.0,
         "events": empty_events, "eventStubScript": None,
         "eventToFunction": {}, "length": float(len(frame_ids)),
@@ -101,4 +104,93 @@ def sprite_metadata(name: str, width: int, height: int, frame_ids: list[str], fp
         "swatchColours": None, "swfPrecision": 2.525,
         "textureGroupId": {"name": "Default", "path": "texturegroups/Default"},
         "type": 0, "VTile": False, "width": width,
+    }
+
+def _sprite_inputs(image_paths: list[str], fps: float | None) -> tuple[list[Path], int, int]:
+    if not image_paths or len(image_paths) > 32:
+        raise ValueError("A sprite needs 1 to 32 PNG frames")
+    if fps is not None and (type(fps) not in (int, float) or not 0 < fps <= 60):
+        raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
+    sources = [Path(item).expanduser().resolve() for item in image_paths]
+    dimensions = {png_size(path) for path in sources}
+    if len(dimensions) != 1:
+        raise ValueError("All sprite frames must have the same dimensions")
+    width, height = dimensions.pop()
+    return sources, width, height
+
+
+def _write_sprite_frames(
+    directory: Path, sources: list[Path], frame_ids: list[str], layer_id: str,
+    target_size: tuple[int, int] | None = None,
+    crop_bounds: tuple[int, int, int, int] | None = None,
+) -> None:
+    for source, frame_id in zip(sources, frame_ids):
+        if target_size is None and crop_bounds is None:
+            content = source.read_bytes()
+        else:
+            with Image.open(source) as original:
+                output = BytesIO()
+                image = original.crop(crop_bounds) if crop_bounds else original
+                if target_size is not None:
+                    image = image.resize(target_size, Image.Resampling.NEAREST)
+                image.save(output, format="PNG")
+                content = output.getvalue()
+        (directory / f"{frame_id}.png").write_bytes(content)
+        layer_path = directory / "layers" / frame_id
+        layer_path.mkdir(parents=True)
+        (layer_path / f"{layer_id}.png").write_bytes(content)
+
+
+def _sprite_alpha_bounds(sources: list[Path]) -> tuple[int, int, int, int]:
+    """Find one shared opaque-content rectangle for every frame."""
+    bounds = None
+    for source in sources:
+        with Image.open(source) as image:
+            frame_bounds = image.convert("RGBA").getchannel("A").getbbox()
+        if frame_bounds is None:
+            continue
+        if bounds is None:
+            bounds = frame_bounds
+        else:
+            bounds = (
+                min(bounds[0], frame_bounds[0]),
+                min(bounds[1], frame_bounds[1]),
+                max(bounds[2], frame_bounds[2]),
+                max(bounds[3], frame_bounds[3]),
+            )
+    if bounds is None:
+        raise ValueError("Sprite frames contain no visible pixels")
+    return bounds
+
+
+def _sprite_import_dimensions(
+    sources: list[Path], width: int, height: int, trim_transparent: bool,
+    target_width: int | None, target_height: int | None,
+) -> tuple[int, int, tuple[int, int] | None, tuple[int, int, int, int] | None]:
+    crop_bounds = _sprite_alpha_bounds(sources) if trim_transparent else None
+    if crop_bounds is not None:
+        width = crop_bounds[2] - crop_bounds[0]
+        height = crop_bounds[3] - crop_bounds[1]
+    target_size = None
+    if target_width is not None or target_height is not None:
+        if (type(target_width) is not int or type(target_height) is not int
+                or not (1 <= target_width <= 4096)
+                or not (1 <= target_height <= 4096)):
+            raise ValueError("Target dimensions must be integers from 1 to 4096")
+        width, height = target_width, target_height
+        target_size = (width, height)
+    return width, height, target_size, crop_bounds
+
+
+def _scaled_sprite_geometry(data: dict[str, Any], width: int, height: int) -> dict[str, int | float]:
+    old_width, old_height = data["width"], data["height"]
+    return {
+        "width": width, "height": height,
+        "seqWidth": float(width), "seqHeight": float(height),
+        "xorigin": min(width - 1, round(data["sequence"]["xorigin"] * width / old_width)),
+        "yorigin": min(height - 1, round(data["sequence"]["yorigin"] * height / old_height)),
+        "bbox_left": round(data["bbox_left"] * width / old_width),
+        "bbox_right": min(width - 1, round((data["bbox_right"] + 1) * width / old_width) - 1),
+        "bbox_top": round(data["bbox_top"] * height / old_height),
+        "bbox_bottom": min(height - 1, round((data["bbox_bottom"] + 1) * height / old_height) - 1),
     }

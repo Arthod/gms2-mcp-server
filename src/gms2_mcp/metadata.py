@@ -1,0 +1,208 @@
+"""Read and update GameMaker JSON-like metadata with reviewable writes."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import tempfile
+from contextlib import contextmanager
+from itertools import islice
+from pathlib import Path
+from typing import Any, Iterator
+
+
+def _without_trailing_commas(source: str) -> str:
+    """Remove commas before closing brackets, leaving quoted strings untouched."""
+    result: list[str] = []
+    in_string = False
+    escaped = False
+
+    for index, char in enumerate(source):
+        if in_string:
+            result.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+
+        if char == '"':
+            in_string = True
+        if char == ",":
+            next_index = index + 1
+            while next_index < len(source) and source[next_index].isspace():
+                next_index += 1
+            if next_index < len(source) and source[next_index] in "}]":
+                continue
+        result.append(char)
+
+    return "".join(result)
+
+
+def read_yy(path: Path) -> dict[str, Any]:
+    """Load a .yy or .yyp file, which may contain trailing commas."""
+    try:
+        data = json.loads(_without_trailing_commas(path.read_text(encoding="utf-8-sig")))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Cannot read GameMaker metadata at {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a JSON object at {path}")
+    return data
+
+
+def _atomic_write(path: Path, content: bytes) -> None:
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(content)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _write_many(changes: dict[Path, bytes]) -> None:
+    """Apply related file edits and restore earlier files if a later write fails."""
+    originals = {path: path.read_bytes() if path.exists() else None for path in changes}
+    written: list[Path] = []
+    try:
+        for path, content in changes.items():
+            _atomic_write(path, content)
+            written.append(path)
+    except OSError:
+        for path in reversed(written):
+            original = originals[path]
+            if original is None:
+                path.unlink(missing_ok=True)
+            else:
+                _atomic_write(path, original)
+        raise
+
+
+@contextmanager
+def _creating_directory(directory: Path) -> Iterator[None]:
+    """Remove an unpublished resource if creating it fails."""
+    directory.mkdir(parents=True)
+    try:
+        yield
+    except Exception:
+        shutil.rmtree(directory)
+        raise
+
+
+def _write_gml(path: Path, code: str) -> None:
+    bom = b""
+    if path.exists():
+        with path.open("rb") as current:
+            if current.read(3) == b"\xef\xbb\xbf":
+                bom = b"\xef\xbb\xbf"
+    _atomic_write(path, bom + code.encode("utf-8"))
+
+
+def _write_yy(path: Path, data: dict[str, Any]) -> None:
+    """Replace one metadata file only after the new content is fully written."""
+    content = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    _atomic_write(path, content)
+
+
+def _append_yy_array_source(
+    source: str, path: Path, key: str, item: dict[str, Any], occurrence: int,
+) -> str:
+    """Stage an array append without changing the metadata file."""
+    if occurrence < 0:
+        raise ValueError("Array occurrence must not be negative")
+    matches = re.finditer(rf'"{re.escape(key)}"\s*:\s*\[', source)
+    match = next(islice(matches, occurrence, None), None)
+    if match is None:
+        raise ValueError(f"Missing {key} array in {path}")
+    opening = match.end() - 1
+    depth = 1
+    in_string = escaped = False
+    closing = -1
+    for index in range(opening + 1, len(source)):
+        char = source[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                closing = index
+                break
+    if closing < 0:
+        raise ValueError(f"Unclosed {key} array in {path}")
+
+    encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
+    body = source[opening + 1:closing]
+    if "\n" in body:
+        newline = "\r\n" if "\r\n" in source else "\n"
+        line_start = source.rfind("\n", opening, closing) + 1
+        closing_indent = source[line_start:closing]
+        if closing_indent.strip():
+            raise ValueError(f"Cannot append to compact {key} array in {path}")
+        prefix = source[:line_start]
+        if body.strip() and not body.rstrip().endswith(","):
+            last_item_end = opening + 1 + len(body.rstrip())
+            prefix = source[:last_item_end] + "," + source[last_item_end:line_start]
+        insertion = closing_indent + "  " + encoded + "," + newline
+        return prefix + insertion + source[line_start:]
+    comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
+    return source[:closing] + comma + encoded + "," + source[closing:]
+
+
+def _remove_yy_array_entry_source(source: str, field: str, value: str) -> str:
+    """Remove one flat metadata object while preserving surrounding project formatting."""
+    marker = f'"{field}"\\s*:\\s*{re.escape(json.dumps(value))}'
+    matches = list(re.finditer(marker, source))
+    if len(matches) != 1:
+        raise ValueError(f"Expected one {field} entry for {value}")
+    start = source.rfind("{", 0, matches[0].start())
+    end = source.find("}", matches[0].end()) + 1
+    if start < 0 or end == 0:
+        raise ValueError(f"Malformed {field} entry for {value}")
+    line_start = source.rfind("\n", 0, start) + 1
+    if not source[line_start:start].strip():
+        start = line_start
+    trailing = re.match(r"[ \t]*,", source[end:])
+    if trailing:
+        end += trailing.end()
+    else:
+        prefix = source[:start].rstrip()
+        if prefix.endswith(","):
+            comma = source.rfind(",", 0, start)
+            source = source[:comma] + source[comma + 1:]
+            start -= 1
+            end -= 1
+    newline = re.match(r"\r?\n", source[end:])
+    if newline:
+        end += newline.end()
+    return source[:start] + source[end:]
+
+
+def _append_yy_arrays(
+    path: Path, edits: list[tuple[str, dict[str, Any], int]],
+) -> None:
+    """Append one or more arrays with one read and one atomic write."""
+    raw = path.read_bytes()
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    source = raw[len(bom):].decode("utf-8")
+    for key, item, occurrence in edits:
+        source = _append_yy_array_source(source, path, key, item, occurrence)
+    _atomic_write(path, bom + source.encode("utf-8"))
+
+
+def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int = 0) -> None:
+    """Append to a GameMaker array while retaining the file's layout."""
+    _append_yy_arrays(path, [(key, item, occurrence)])

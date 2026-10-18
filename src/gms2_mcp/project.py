@@ -9,15 +9,21 @@ import re
 import shutil
 import tempfile
 import uuid
-from contextlib import contextmanager
 from io import BytesIO
-from itertools import islice
 from pathlib import Path
 from typing import Any, Iterator
 
 from PIL import Image
 
-from .sprites import png_size, sprite_metadata
+from .metadata import (
+    _append_yy_array, _append_yy_arrays, _append_yy_array_source,
+    _creating_directory, _remove_yy_array_entry_source, _write_gml,
+    _write_many, _write_yy, read_yy,
+)
+from .sprites import (
+    _scaled_sprite_geometry, _sprite_import_dimensions, _sprite_inputs,
+    _write_sprite_frames, png_size, sprite_metadata,
+)
 
 
 OBJECT_EVENTS = {
@@ -26,201 +32,6 @@ OBJECT_EVENTS = {
     "Draw": (8, 0, "Draw_0.gml"),
     "Draw GUI": (8, 64, "Draw_64.gml"),
 }
-
-
-def _without_trailing_commas(source: str) -> str:
-    """Remove commas before closing brackets, leaving quoted strings untouched."""
-    result: list[str] = []
-    in_string = False
-    escaped = False
-
-    for index, char in enumerate(source):
-        if in_string:
-            result.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-
-        if char == '"':
-            in_string = True
-        if char == ",":
-            next_index = index + 1
-            while next_index < len(source) and source[next_index].isspace():
-                next_index += 1
-            if next_index < len(source) and source[next_index] in "}]":
-                continue
-        result.append(char)
-
-    return "".join(result)
-
-
-def read_yy(path: Path) -> dict[str, Any]:
-    """Load a .yy or .yyp file, which may contain trailing commas."""
-    try:
-        data = json.loads(_without_trailing_commas(path.read_text(encoding="utf-8-sig")))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Cannot read GameMaker metadata at {path}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ValueError(f"Expected a JSON object at {path}")
-    return data
-
-
-def _atomic_write(path: Path, content: bytes) -> None:
-    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    temporary = Path(name)
-    try:
-        with os.fdopen(descriptor, "wb") as output:
-            output.write(content)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def _write_many(changes: dict[Path, bytes]) -> None:
-    """Apply related file edits and restore earlier files if a later write fails."""
-    originals = {path: path.read_bytes() if path.exists() else None for path in changes}
-    written: list[Path] = []
-    try:
-        for path, content in changes.items():
-            _atomic_write(path, content)
-            written.append(path)
-    except OSError:
-        for path in reversed(written):
-            original = originals[path]
-            if original is None:
-                path.unlink(missing_ok=True)
-            else:
-                _atomic_write(path, original)
-        raise
-
-
-@contextmanager
-def _creating_directory(directory: Path) -> Iterator[None]:
-    """Remove an unpublished resource if creating it fails."""
-    directory.mkdir(parents=True)
-    try:
-        yield
-    except Exception:
-        shutil.rmtree(directory)
-        raise
-
-
-def _write_gml(path: Path, code: str) -> None:
-    bom = b""
-    if path.exists():
-        with path.open("rb") as current:
-            if current.read(3) == b"\xef\xbb\xbf":
-                bom = b"\xef\xbb\xbf"
-    _atomic_write(path, bom + code.encode("utf-8"))
-
-
-def _write_yy(path: Path, data: dict[str, Any]) -> None:
-    """Replace one metadata file only after the new content is fully written."""
-    content = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    _atomic_write(path, content)
-
-
-def _append_yy_array_source(
-    source: str, path: Path, key: str, item: dict[str, Any], occurrence: int,
-) -> str:
-    """Stage an array append without changing the metadata file."""
-    if occurrence < 0:
-        raise ValueError("Array occurrence must not be negative")
-    matches = re.finditer(rf'"{re.escape(key)}"\s*:\s*\[', source)
-    match = next(islice(matches, occurrence, None), None)
-    if match is None:
-        raise ValueError(f"Missing {key} array in {path}")
-    opening = match.end() - 1
-    depth = 1
-    in_string = escaped = False
-    closing = -1
-    for index in range(opening + 1, len(source)):
-        char = source[index]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-        elif char == '"':
-            in_string = True
-        elif char == "[":
-            depth += 1
-        elif char == "]":
-            depth -= 1
-            if depth == 0:
-                closing = index
-                break
-    if closing < 0:
-        raise ValueError(f"Unclosed {key} array in {path}")
-
-    encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
-    body = source[opening + 1:closing]
-    if "\n" in body:
-        newline = "\r\n" if "\r\n" in source else "\n"
-        line_start = source.rfind("\n", opening, closing) + 1
-        closing_indent = source[line_start:closing]
-        if closing_indent.strip():
-            raise ValueError(f"Cannot append to compact {key} array in {path}")
-        prefix = source[:line_start]
-        if body.strip() and not body.rstrip().endswith(","):
-            last_item_end = opening + 1 + len(body.rstrip())
-            prefix = source[:last_item_end] + "," + source[last_item_end:line_start]
-        insertion = closing_indent + "  " + encoded + "," + newline
-        return prefix + insertion + source[line_start:]
-    comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
-    return source[:closing] + comma + encoded + "," + source[closing:]
-
-
-def _remove_yy_array_entry_source(source: str, field: str, value: str) -> str:
-    """Remove one flat metadata object while preserving surrounding project formatting."""
-    marker = f'"{field}"\\s*:\\s*{re.escape(json.dumps(value))}'
-    matches = list(re.finditer(marker, source))
-    if len(matches) != 1:
-        raise ValueError(f"Expected one {field} entry for {value}")
-    start = source.rfind("{", 0, matches[0].start())
-    end = source.find("}", matches[0].end()) + 1
-    if start < 0 or end == 0:
-        raise ValueError(f"Malformed {field} entry for {value}")
-    line_start = source.rfind("\n", 0, start) + 1
-    if not source[line_start:start].strip():
-        start = line_start
-    trailing = re.match(r"[ \t]*,", source[end:])
-    if trailing:
-        end += trailing.end()
-    else:
-        prefix = source[:start].rstrip()
-        if prefix.endswith(","):
-            comma = source.rfind(",", 0, start)
-            source = source[:comma] + source[comma + 1:]
-            start -= 1
-            end -= 1
-    newline = re.match(r"\r?\n", source[end:])
-    if newline:
-        end += newline.end()
-    return source[:start] + source[end:]
-
-
-def _append_yy_arrays(
-    path: Path, edits: list[tuple[str, dict[str, Any], int]],
-) -> None:
-    """Append one or more arrays with one read and one atomic write."""
-    raw = path.read_bytes()
-    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-    source = raw[len(bom):].decode("utf-8")
-    for key, item, occurrence in edits:
-        source = _append_yy_array_source(source, path, key, item, occurrence)
-    _atomic_write(path, bom + source.encode("utf-8"))
-
-
-def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int = 0) -> None:
-    """Append to a GameMaker array while retaining the file's layout."""
-    _append_yy_arrays(path, [(key, item, occurrence)])
 
 
 def _resource_name(name: str) -> str:
@@ -234,96 +45,6 @@ def _event_metadata(event_type: int, event_num: int) -> dict[str, Any]:
         "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
         "eventNum": event_num, "eventType": event_type, "isDnD": False,
         "name": "", "resourceType": "GMEvent", "resourceVersion": "2.0",
-    }
-
-
-def _sprite_inputs(image_paths: list[str], fps: float | None) -> tuple[list[Path], int, int]:
-    if not image_paths or len(image_paths) > 32:
-        raise ValueError("A sprite needs 1 to 32 PNG frames")
-    if fps is not None and (type(fps) not in (int, float) or not 0 < fps <= 60):
-        raise ValueError("Sprite playback speed must be between 0 and 60 FPS")
-    sources = [Path(item).expanduser().resolve() for item in image_paths]
-    dimensions = {png_size(path) for path in sources}
-    if len(dimensions) != 1:
-        raise ValueError("All sprite frames must have the same dimensions")
-    width, height = dimensions.pop()
-    return sources, width, height
-
-
-def _write_sprite_frames(
-    directory: Path, sources: list[Path], frame_ids: list[str], layer_id: str,
-    target_size: tuple[int, int] | None = None,
-    crop_bounds: tuple[int, int, int, int] | None = None,
-) -> None:
-    for source, frame_id in zip(sources, frame_ids):
-        if target_size is None and crop_bounds is None:
-            content = source.read_bytes()
-        else:
-            with Image.open(source) as original:
-                output = BytesIO()
-                image = original.crop(crop_bounds) if crop_bounds else original
-                if target_size is not None:
-                    image = image.resize(target_size, Image.Resampling.NEAREST)
-                image.save(output, format="PNG")
-                content = output.getvalue()
-        (directory / f"{frame_id}.png").write_bytes(content)
-        layer_path = directory / "layers" / frame_id
-        layer_path.mkdir(parents=True)
-        (layer_path / f"{layer_id}.png").write_bytes(content)
-
-
-def _sprite_alpha_bounds(sources: list[Path]) -> tuple[int, int, int, int]:
-    """Find one shared opaque-content rectangle for every frame."""
-    bounds = None
-    for source in sources:
-        with Image.open(source) as image:
-            frame_bounds = image.convert("RGBA").getchannel("A").getbbox()
-        if frame_bounds is None:
-            continue
-        if bounds is None:
-            bounds = frame_bounds
-        else:
-            bounds = (
-                min(bounds[0], frame_bounds[0]),
-                min(bounds[1], frame_bounds[1]),
-                max(bounds[2], frame_bounds[2]),
-                max(bounds[3], frame_bounds[3]),
-            )
-    if bounds is None:
-        raise ValueError("Sprite frames contain no visible pixels")
-    return bounds
-
-
-def _sprite_import_dimensions(
-    sources: list[Path], width: int, height: int, trim_transparent: bool,
-    target_width: int | None, target_height: int | None,
-) -> tuple[int, int, tuple[int, int] | None, tuple[int, int, int, int] | None]:
-    crop_bounds = _sprite_alpha_bounds(sources) if trim_transparent else None
-    if crop_bounds is not None:
-        width = crop_bounds[2] - crop_bounds[0]
-        height = crop_bounds[3] - crop_bounds[1]
-    target_size = None
-    if target_width is not None or target_height is not None:
-        if (type(target_width) is not int or type(target_height) is not int
-                or not (1 <= target_width <= 4096)
-                or not (1 <= target_height <= 4096)):
-            raise ValueError("Target dimensions must be integers from 1 to 4096")
-        width, height = target_width, target_height
-        target_size = (width, height)
-    return width, height, target_size, crop_bounds
-
-
-def _scaled_sprite_geometry(data: dict[str, Any], width: int, height: int) -> dict[str, int | float]:
-    old_width, old_height = data["width"], data["height"]
-    return {
-        "width": width, "height": height,
-        "seqWidth": float(width), "seqHeight": float(height),
-        "xorigin": min(width - 1, round(data["sequence"]["xorigin"] * width / old_width)),
-        "yorigin": min(height - 1, round(data["sequence"]["yorigin"] * height / old_height)),
-        "bbox_left": round(data["bbox_left"] * width / old_width),
-        "bbox_right": min(width - 1, round((data["bbox_right"] + 1) * width / old_width) - 1),
-        "bbox_top": round(data["bbox_top"] * height / old_height),
-        "bbox_bottom": min(height - 1, round((data["bbox_bottom"] + 1) * height / old_height) - 1),
     }
 
 
@@ -484,10 +205,12 @@ class GameMakerProject:
     def _project_text_files(self) -> Iterator[Path]:
         for directory, subdirs, filenames in os.walk(self.root):
             subdirs[:] = sorted(name for name in subdirs
-                                if name not in {".git", ".venv", "node_modules", "output"})
+                                if name not in {".git", ".venv", "node_modules", "output"}
+                                and (Path(directory) / name).resolve().is_relative_to(self.root))
             for filename in sorted(filenames):
                 path = Path(directory) / filename
-                if path.suffix.lower() in {".yy", ".yyp", ".gml"}:
+                if (path.suffix.lower() in {".yy", ".yyp", ".gml"}
+                        and path.resolve().is_relative_to(self.root)):
                     yield path
 
     def find_resource_references(self, name: str) -> list[dict[str, Any]]:
@@ -938,17 +661,24 @@ class GameMakerProject:
                     or left + width > source_width or top + height > source_height):
                 raise ValueError("Sprite region must fit within the source PNG")
         imported = []
+        original_project = self.file.read_bytes()
         with tempfile.TemporaryDirectory() as temporary, Image.open(source) as image:
-            for index, region in enumerate(regions):
-                frame = Path(temporary) / f"region_{index}.png"
-                left, top = region["left"], region["top"]
-                image.crop((left, top, left + region["width"],
-                            top + region["height"])).save(frame)
-                sprite = self.create_sprite(
-                    region["name"], [str(frame)], fps, target_width=target_width,
-                    target_height=target_height, trim_transparent=trim_transparent,
-                )
-                imported.append(sprite)
+            try:
+                for index, region in enumerate(regions):
+                    frame = Path(temporary) / f"region_{index}.png"
+                    left, top = region["left"], region["top"]
+                    image.crop((left, top, left + region["width"],
+                                top + region["height"])).save(frame)
+                    sprite = self.create_sprite(
+                        region["name"], [str(frame)], fps, target_width=target_width,
+                        target_height=target_height, trim_transparent=trim_transparent,
+                    )
+                    imported.append(sprite)
+            except Exception:
+                _write_many({self.file: original_project})
+                for sprite in imported:
+                    shutil.rmtree(self._inside_project(sprite["path"]).parent)
+                raise
         return {"sprites": imported}
 
     def replace_sprite_frames(
@@ -1121,11 +851,22 @@ class GameMakerProject:
         event_type, event_num, filename = OBJECT_EVENTS[event_name]
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
+        source = path.parent / filename
+        matches = [event for event in metadata.get("eventList", [])
+                   if (event.get("eventType"), event.get("eventNum"))
+                   == (event_type, event_num)]
+        if len(matches) != 1 or not source.is_file():
+            raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
+        original = path.read_bytes()
         metadata["eventList"] = [event for event in metadata.get("eventList", [])
                                  if not (event.get("eventType") == event_type and
                                          event.get("eventNum") == event_num)]
         _write_yy(path, metadata)
-        (path.parent / filename).unlink(missing_ok=True)
+        try:
+            source.unlink()
+        except OSError:
+            _write_many({path: original})
+            raise
         return {"object": object_name, "event": event_name}
 
     def _typed_resource(self, name: str, kind: str) -> dict[str, str]:

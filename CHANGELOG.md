@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0 — public alpha preparation
+
+- Exposed composable MCP tools for GameMaker resources, GML, sprites, rooms, and Asset Browser groups.
+- Added exact GML replacement, rename previews, structural project validation, and best-effort rollback for related writes.
+- Separated metadata and sprite handling, removed game-specific documentation and sprite-editor defaults, and added release packaging and security guidance.
+
+The first public release does not claim compatibility with every GameMaker version. See [the release review](docs/release-review.md).

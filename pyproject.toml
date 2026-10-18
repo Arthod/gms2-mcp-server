@@ -1,13 +1,33 @@
 [project]
 name = "gms2-mcp-server"
 version = "0.1.0"
-description = "MCP tools for inspecting and editing GameMaker projects"
+description = "A local MCP server for inspecting and editing GameMaker projects"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Ahmad Mahir Othman" }]
+keywords = ["gamemaker", "gms2", "mcp", "model-context-protocol"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Games/Entertainment",
+]
 dependencies = ["mcp>=2,<3", "Pillow>=10"]
 
+[project.urls]
+Repository = "https://github.com/Arthod/gms2-mcp-server"
+Issues = "https://github.com/Arthod/gms2-mcp-server/issues"
+
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["build>=1.2", "pytest>=8", "ruff>=0.15"]
 
 [project.scripts]
 gms2-mcp = "gms2_mcp.server:main"

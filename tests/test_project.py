@@ -289,13 +289,13 @@ def test_replace_gml_batch_dry_run_across_files(tmp_path):
 
 
 def test_replace_gml_batch_restores_prior_files_after_write_failure(tmp_path, monkeypatch):
-    import gms2_mcp.project as project_module
+    import gms2_mcp.metadata as metadata_module
 
     project = GameMakerProject(make_project(tmp_path))
     first = tmp_path / "objects/obj_player/Create_0.gml"
     second = tmp_path / "objects/obj_player/Step_0.gml"
     second.write_text("health = 10;", encoding="utf-8")
-    original = project_module._atomic_write
+    original = metadata_module._atomic_write
     failed = False
 
     def fail_second_file(path, content):
@@ -305,7 +305,7 @@ def test_replace_gml_batch_restores_prior_files_after_write_failure(tmp_path, mo
             raise OSError("simulated write failure")
         original(path, content)
 
-    monkeypatch.setattr(project_module, "_atomic_write", fail_second_file)
+    monkeypatch.setattr(metadata_module, "_atomic_write", fail_second_file)
     with pytest.raises(OSError, match="simulated"):
         project.replace_gml_batch([
             {"relative_path": "objects/obj_player/Create_0.gml",
@@ -411,6 +411,31 @@ def test_create_sprites_from_regions_validates_before_import(tmp_path):
     assert not (tmp_path / "sprites/spr_new").exists()
 
 
+def test_create_sprites_from_regions_rolls_back_partial_import(tmp_path, monkeypatch):
+    from PIL import Image
+
+    project_file = make_project(tmp_path)
+    project = GameMakerProject(project_file)
+    source = tmp_path / "atlas.png"
+    Image.new("RGBA", (8, 4), "red").save(source)
+    original = project_file.read_bytes()
+    create = project.create_sprite
+
+    def fail_second(name, *args, **kwargs):
+        if name == "spr_second":
+            raise OSError("simulated import failure")
+        return create(name, *args, **kwargs)
+
+    monkeypatch.setattr(project, "create_sprite", fail_second)
+    with pytest.raises(OSError, match="simulated"):
+        project.create_sprites_from_regions(str(source), [
+            {"name": "spr_first", "left": 0, "top": 0, "width": 4, "height": 4},
+            {"name": "spr_second", "left": 4, "top": 0, "width": 4, "height": 4},
+        ], fps=8)
+    assert project_file.read_bytes() == original
+    assert not (tmp_path / "sprites/spr_first").exists()
+
+
 def test_create_script(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     code = "function answer() { return 42; }\n"
@@ -465,37 +490,39 @@ def test_create_object_and_place_instance(tmp_path):
     project_file.write_text(json.dumps(project_data), encoding="utf-8")
 
     project = GameMakerProject(project_file)
-    project.create_object("obj_gladiator")
-    assert project.get_resource("obj_gladiator")["metadata"]["eventList"] == []
-    assert project.get_resource("obj_gladiator")["metadata"]["spriteId"] is None
+    project.create_object("obj_actor")
+    assert project.get_resource("obj_actor")["metadata"]["eventList"] == []
+    assert project.get_resource("obj_actor")["metadata"]["spriteId"] is None
     for event in ("Create", "Draw", "Draw GUI"):
-        project.create_object_event("obj_gladiator", event)
+        project.create_object_event("obj_actor", event)
     with pytest.raises(ValueError, match="already exists"):
-        project.create_object_event("obj_gladiator", "Draw")
+        project.create_object_event("obj_actor", "Draw")
     with pytest.raises(ValueError, match="not found"):
-        project.set_object_event_code("obj_gladiator", "Step", "speed = 4;")
-    project.set_object_event_code("obj_gladiator", "Create", "health = 100;\n")
-    project.set_object_event_code("obj_gladiator", "Draw", "draw_self();\n")
-    project.set_object_event_code("obj_gladiator", "Draw GUI", 'draw_text(4, 4, "HP");\n')
-    assert project.get_resource("obj_gladiator")["metadata"]["eventList"][0]["eventType"] == 0
-    assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 100;\n"
-    assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == "draw_self();\n"
-    assert project.read_gml("objects/obj_gladiator/Draw_64.gml") == 'draw_text(4, 4, "HP");\n'
+        project.set_object_event_code("obj_actor", "Step", "speed = 4;")
+    project.set_object_event_code("obj_actor", "Create", "health = 100;\n")
+    project.set_object_event_code("obj_actor", "Draw", "draw_self();\n")
+    project.set_object_event_code("obj_actor", "Draw GUI", 'draw_text(4, 4, "HP");\n')
+    assert project.get_resource("obj_actor")["metadata"]["eventList"][0]["eventType"] == 0
+    assert project.read_gml("objects/obj_actor/Create_0.gml") == "health = 100;\n"
+    assert project.read_gml("objects/obj_actor/Draw_0.gml") == "draw_self();\n"
+    assert project.read_gml("objects/obj_actor/Draw_64.gml") == 'draw_text(4, 4, "HP");\n'
     assert any(event["eventType"] == 8 and event["eventNum"] == 64
-               for event in project.get_resource("obj_gladiator")["metadata"]["eventList"])
-    project.set_object_event_code("obj_gladiator", "Create", "health = 80;\n")
-    project.remove_object_event("obj_gladiator", "Draw")
-    assert project.read_gml("objects/obj_gladiator/Create_0.gml") == "health = 80;\n"
-    assert not (tmp_path / "objects" / "obj_gladiator" / "Draw_0.gml").exists()
-    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8]
+               for event in project.get_resource("obj_actor")["metadata"]["eventList"])
+    project.set_object_event_code("obj_actor", "Create", "health = 80;\n")
+    project.remove_object_event("obj_actor", "Draw")
+    assert project.read_gml("objects/obj_actor/Create_0.gml") == "health = 80;\n"
+    assert not (tmp_path / "objects" / "obj_actor" / "Draw_0.gml").exists()
+    assert [event["eventType"] for event in project.get_resource("obj_actor")["metadata"]["eventList"]] == [0, 8]
+    with pytest.raises(ValueError, match="not found"):
+        project.remove_object_event("obj_actor", "Draw")
 
-    project.create_object_event("obj_gladiator", "Draw")
-    project.set_object_event_code("obj_gladiator", "Draw", "draw_self();\n")
-    project.set_object_event_code("obj_gladiator", "Draw", "draw_text(x, y, \"HP\");\n")
-    assert [event["eventType"] for event in project.get_resource("obj_gladiator")["metadata"]["eventList"]] == [0, 8, 8]
-    assert project.read_gml("objects/obj_gladiator/Draw_0.gml") == 'draw_text(x, y, "HP");\n'
+    project.create_object_event("obj_actor", "Draw")
+    project.set_object_event_code("obj_actor", "Draw", "draw_self();\n")
+    project.set_object_event_code("obj_actor", "Draw", "draw_text(x, y, \"HP\");\n")
+    assert [event["eventType"] for event in project.get_resource("obj_actor")["metadata"]["eventList"]] == [0, 8, 8]
+    assert project.read_gml("objects/obj_actor/Draw_0.gml") == 'draw_text(x, y, "HP");\n'
 
-    placed = project.place_instance("Room1", "obj_gladiator", "Instances", 32, 48)
+    placed = project.place_instance("Room1", "obj_actor", "Instances", 32, 48)
     assert project.list_instances("Room1")[0]["name"] == placed["name"]
     project.move_instance("Room1", placed["name"], 64, 96)
     assert project.list_instances("Room1")[0]["x"] == 64
@@ -711,6 +738,8 @@ def test_import_centered_sprite_and_assign_to_object(tmp_path):
     assert sprite["origin"] == 4
     assert sprite["sequence"]["xorigin"] == 16
     assert sprite["sequence"]["yorigin"] == 24
+    assert sprite["sequence"]["backdropWidth"] == 32
+    assert sprite["sequence"]["backdropHeight"] == 48
     assert len(sprite["frames"]) == 2
     for frame in sprite["frames"]:
         assert (tmp_path / "sprites" / "spr_player" / f"{frame['name']}.png").is_file()

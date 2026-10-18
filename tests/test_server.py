@@ -1,8 +1,11 @@
 """Check that the registered tools work through the MCP protocol."""
 
 import asyncio
+import os
+import sys
+from pathlib import Path
 
-from mcp import Client
+from mcp import Client, StdioServerParameters
 
 from gms2_mcp.project import GameMakerProject
 from gms2_mcp.server import server
@@ -52,5 +55,34 @@ def test_list_resources_over_mcp(tmp_path):
             metadata = GameMakerProject(project_file).get_resource("obj_empty")["metadata"]
             assert metadata["eventList"] == []
             assert metadata["spriteId"] is None
+
+    asyncio.run(call_server())
+
+
+def test_stdio_entry_point_exposes_tools_and_errors(tmp_path):
+    project_file = tmp_path / "demo.yyp"
+    project_file.write_text('{"resources": []}', encoding="utf-8")
+    package_root = Path(__file__).resolve().parents[1] / "src"
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (str(package_root), env.get("PYTHONPATH")))
+    )
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "gms2_mcp.server"], env=env,
+    )
+
+    async def call_server():
+        async with Client(params) as client:
+            tools = await client.list_tools()
+            assert any(tool.name == "validate_project" for tool in tools.tools)
+            result = await client.call_tool(
+                "validate_project", {"project_file": str(project_file)}
+            )
+            assert not result.is_error
+            assert result.content
+            error = await client.call_tool(
+                "get_resource", {"project_file": str(project_file), "name": "missing"}
+            )
+            assert error.is_error
 
     asyncio.run(call_server())

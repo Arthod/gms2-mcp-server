@@ -7,10 +7,11 @@ import os
 import re
 import shutil
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from itertools import islice
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 
 def _without_trailing_commas(source: str) -> str:
@@ -50,7 +51,8 @@ def read_yy(path: Path) -> dict[str, Any]:
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Cannot read GameMaker metadata at {path}: {exc}") from exc
     if not isinstance(data, dict):
-        raise ValueError(f"Expected a JSON object at {path}")
+        # The file parsed, but its top-level value is invalid metadata.
+        raise ValueError(f"Expected a JSON object at {path}")  # noqa: TRY004
     return data
 
 

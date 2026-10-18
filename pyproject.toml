@@ -27,7 +27,7 @@ Repository = "https://github.com/Arthod/gms2-mcp-server"
 Issues = "https://github.com/Arthod/gms2-mcp-server/issues"
 
 [project.optional-dependencies]
-dev = ["build>=1.2", "pytest>=8", "ruff>=0.15"]
+dev = ["build>=1.2", "pytest>=8", "ruff==0.17.1"]
 
 [project.scripts]
 gms2-mcp = "gms2_mcp.server:main"

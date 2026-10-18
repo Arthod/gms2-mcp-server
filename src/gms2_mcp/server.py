@@ -7,7 +7,6 @@ from mcp.types import ToolAnnotations
 
 from .project import GameMakerProject
 
-
 server = MCPServer("gms2-mcp-server")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)

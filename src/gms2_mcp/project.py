@@ -9,22 +9,32 @@ import re
 import shutil
 import tempfile
 import uuid
+from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from PIL import Image
 
 from .metadata import (
-    _append_yy_array, _append_yy_arrays, _append_yy_array_source,
-    _creating_directory, _remove_yy_array_entry_source, _write_gml,
-    _write_many, _write_yy, read_yy,
+    _append_yy_array,
+    _append_yy_array_source,
+    _append_yy_arrays,
+    _creating_directory,
+    _remove_yy_array_entry_source,
+    _write_gml,
+    _write_many,
+    _write_yy,
+    read_yy,
 )
 from .sprites import (
-    _scaled_sprite_geometry, _sprite_import_dimensions, _sprite_inputs,
-    _write_sprite_frames, png_size, sprite_metadata,
+    _scaled_sprite_geometry,
+    _sprite_import_dimensions,
+    _sprite_inputs,
+    _write_sprite_frames,
+    png_size,
+    sprite_metadata,
 )
-
 
 OBJECT_EVENTS = {
     "Create": (0, 0, "Create_0.gml"),
@@ -70,7 +80,8 @@ class GameMakerProject:
     def _resource_references(self) -> Iterator[dict[str, Any]]:
         resources = read_yy(self.file).get("resources", [])
         if not isinstance(resources, list):
-            raise ValueError(f"Invalid resources list in {self.file}")
+            # This is malformed project data rather than a caller type error.
+            raise ValueError(f"Invalid resources list in {self.file}")  # noqa: TRY004
         for entry in resources:
             if isinstance(entry, dict):
                 reference = entry.get("id", entry)
@@ -787,7 +798,7 @@ class GameMakerProject:
         numbers = _scaled_sprite_geometry(data, width, height)
         for key, value in numbers.items():
             pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?'
-            metadata, count = re.subn(pattern, lambda match: match[1] + str(value),
+            metadata, count = re.subn(pattern, lambda match, value=value: match[1] + str(value),
                                       metadata)
             if count != 1:
                 raise ValueError(f"Expected one {key} field in sprite metadata")
@@ -1004,7 +1015,7 @@ class GameMakerProject:
                    if item.get("name") == layer_name]
         if len(matches) != 1:
             raise ValueError(f"Instance layer not found or ambiguous: {layer_name}")
-        layer_index, layer = matches[0]
+        layer_index = matches[0][0]
         name = f"inst_{uuid.uuid4().hex.upper()}"
         instance = {
             "$GMRInstance": "v2", "%Name": name, "colour": 4294967295,

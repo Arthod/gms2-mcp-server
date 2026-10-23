@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import wave
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,14 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     project.create_script("scr_fixture")
     project.set_script_code("scr_fixture", "function fixture_value() { return 1; }\n")
     project.create_font("fnt_fixture", "Arial", 12)
+    tone = tmp_path / "tone.wav"
+    with wave.open(str(tone), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(22050)
+        audio.writeframes(b"\0\0" * 2205)
+    project.create_sound("snd_fixture", str(tone))
+    project.set_sound_volume("snd_fixture", 0.5)
     project.create_asset_group("folders/Sprites.yy", "Test Art")
     project.move_resource_to_group("spr_marker", "folders/Sprites/Test Art.yy")
 
@@ -55,6 +64,7 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     assert room["instanceCreationOrder"][0]["name"] == instance["name"]
     assert read_yy(destination / "objects" / "obj_marker" / "obj_marker.yy")["spriteId"]["name"] == "spr_marker"
     assert (destination / "objects" / "obj_marker" / "Create_0.gml").read_text().strip() == "image_speed = 0;"
+    assert project.inspect_sound("snd_fixture")["actual_duration"] == pytest.approx(0.1)
     return project
 
 

@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import wave
 from pathlib import Path
 
 from mcp import Client, StdioServerParameters
@@ -19,8 +20,26 @@ async def check_server(command: Path, project_file: Path) -> None:
     async with Client(StdioServerParameters(command=str(command), env=env)) as client:
         tools = await client.list_tools()
         names = {tool.name for tool in tools.tools}
-        assert len(names) == 73, f"Expected 73 MCP tools, found {len(names)}"
-        assert {"validate_project", "get_resource", "compile_project"} <= names
+        assert len(names) >= 81, f"Expected at least 81 MCP tools, found {len(names)}"
+        assert {"validate_project", "get_resource", "compile_project",
+                "create_sound", "inspect_sound", "replace_sound_file"} <= names
+
+        source = project_file.with_name("tone.wav")
+        with wave.open(str(source), "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(22050)
+            audio.writeframes(b"\0\0" * 2205)
+        created = await client.call_tool("create_sound", {
+            "project_file": str(project_file), "name": "snd_tone",
+            "source_path": str(source),
+        })
+        assert not created.is_error, created.content
+        inspected = await client.call_tool("inspect_sound", {
+            "project_file": str(project_file), "name": "snd_tone",
+        })
+        assert not inspected.is_error, inspected.content
+        assert inspected.structured_content["channels"] == 1
 
         valid = await client.call_tool("validate_project", {"project_file": str(project_file)})
         assert not valid.is_error, valid.content

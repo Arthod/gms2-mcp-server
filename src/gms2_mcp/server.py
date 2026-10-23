@@ -227,6 +227,42 @@ def set_font_texture_group(project_file: str, name: str, group_name: str) -> dic
     return GameMakerProject(project_file).set_font_texture_group(name, group_name)
 
 
+@project_tool(annotations=READ_ONLY)
+def inspect_sound(project_file: str, name: str) -> dict[str, Any]:
+    """Inspect sound settings, source format, actual duration, and audio channels."""
+    return GameMakerProject(project_file).inspect_sound(name)
+
+
+@project_tool(annotations=EXTERNAL_WRITE)
+def create_sound(project_file: str, name: str, source_path: str) -> dict[str, Any]:
+    """Import a WAV, MP3, or OGG Vorbis file as a GameMaker sound asset."""
+    return GameMakerProject(project_file).create_sound(name, source_path)
+
+
+@project_tool(annotations=EXTERNAL_REPLACE)
+def replace_sound_file(project_file: str, name: str, source_path: str) -> dict[str, Any]:
+    """Replace a sound's audio file without changing its playback settings."""
+    return GameMakerProject(project_file).replace_sound_file(name, source_path)
+
+
+@project_tool(annotations=SET)
+def set_sound_volume(project_file: str, name: str, volume: float) -> dict[str, Any]:
+    """Set a sound's asset-level gain from 0 to 1."""
+    return GameMakerProject(project_file).set_sound_volume(name, volume)
+
+
+@project_tool(annotations=SET)
+def set_sound_playback_mode(project_file: str, name: str, mode: str) -> dict[str, Any]:
+    """Set uncompressed, compressed, uncompress_on_load, or streamed playback."""
+    return GameMakerProject(project_file).set_sound_playback_mode(name, mode)
+
+
+@project_tool(annotations=SET)
+def set_sound_audio_group(project_file: str, name: str, group_name: str) -> dict[str, Any]:
+    """Assign a non-streamed sound to an existing GameMaker audio group."""
+    return GameMakerProject(project_file).set_sound_audio_group(name, group_name)
+
+
 @project_tool(annotations=REPLACE)
 def set_script_code(project_file: str, name: str, code: str) -> dict[str, Any]:
     """Replace reusable GML code in an existing script asset."""

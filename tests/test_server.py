@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,8 +23,8 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(tools.tools) == 75
-            assert len(discovered) == 75
+            assert len(tools.tools) == 81
+            assert len(discovered) == 81
             assert all(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool.name)
                        and tool.description and tool.annotations and tool.output_schema
                        for tool in tools.tools)
@@ -31,6 +32,10 @@ def test_list_resources_over_mcp(tmp_path):
             assert discovered["inspect_font"].annotations.read_only_hint is True
             assert discovered["create_font"].annotations.destructive_hint is False
             assert discovered["set_font_character_ranges"].annotations.destructive_hint is True
+            assert discovered["inspect_sound"].annotations.read_only_hint is True
+            assert discovered["create_sound"].annotations.open_world_hint is True
+            assert discovered["replace_sound_file"].annotations.destructive_hint is True
+            assert discovered["set_sound_volume"].annotations.idempotent_hint is True
             assert "ranges" in discovered["set_font_character_ranges"].input_schema["required"]
             assert discovered["list_object_events"].annotations.read_only_hint is True
             assert discovered["compile_project"].annotations.read_only_hint is False
@@ -111,6 +116,22 @@ def test_list_resources_over_mcp(tmp_path):
             assert not inspected_font.is_error
             assert json.loads(inspected_font.content[0].text)["family"] == "Arial"
             assert inspected_font.structured_content["family"] == "Arial"
+            tone = tmp_path / "tone.wav"
+            with wave.open(str(tone), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(22050)
+                audio.writeframes(b"\0\0" * 2205)
+            sound = await client.call_tool("create_sound", {
+                "project_file": str(project_file), "name": "snd_tone",
+                "source_path": str(tone),
+            })
+            assert not sound.is_error
+            inspected = await client.call_tool("inspect_sound", {
+                "project_file": str(project_file), "name": "snd_tone",
+            })
+            assert not inspected.is_error
+            assert inspected.structured_content["channels"] == 1
             created = await client.call_tool(
                 "create_object", {"project_file": str(project_file), "name": "obj_empty"}
             )

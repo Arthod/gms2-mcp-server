@@ -20,6 +20,7 @@ from PIL import Image
 from .events import event_description, event_identity, event_spec
 from .fonts import font_family, font_metadata, font_ranges, font_size
 from .metadata import (
+    _atomic_write,
     _append_yy_array,
     _append_yy_array_source,
     _append_yy_arrays,
@@ -34,6 +35,7 @@ from .metadata import (
     _yy_bytes,
     read_yy,
 )
+from .sounds import PLAYBACK_MODES, sound_filename, sound_info, sound_metadata, sound_source
 from .sprites import (
     _cleanup_sprite_frames,
     _scaled_sprite_geometry,
@@ -267,6 +269,32 @@ class GameMakerProject:
                             issues.append({"code": "missing_event_source", "resource": name,
                                            "path": str(source.relative_to(self.root)),
                                            "message": "Missing object event GML file"})
+            if kind == "GMSound":
+                try:
+                    sound = sound_filename(path.parent, metadata.get("soundFile"))
+                    sound_info(str(sound))
+                except (OSError, ValueError) as exc:
+                    issues.append({"code": "invalid_sound_source", "resource": name,
+                                   "path": relative, "field": "soundFile",
+                                   "message": str(exc)})
+                group = metadata.get("audioGroupId")
+                groups = project.get("AudioGroups", [])
+                if isinstance(groups, list) and groups:
+                    names = {item.get("name") for item in groups if isinstance(item, dict)}
+                    if not isinstance(group, dict) or group.get("name") not in names:
+                        issues.append({"code": "invalid_sound_audio_group", "resource": name,
+                                       "path": relative, "field": "audioGroupId",
+                                       "message": "Sound audio group is not in the project"})
+                if metadata.get("compression") == PLAYBACK_MODES["streamed"] \
+                        and (not isinstance(group, dict)
+                             or group.get("name") != "audiogroup_default"):
+                    issues.append({"code": "invalid_sound_audio_group", "resource": name,
+                                   "path": relative, "field": "audioGroupId",
+                                   "message": "Streamed sound must use audiogroup_default"})
+                if metadata.get("compression") not in PLAYBACK_MODES.values():
+                    issues.append({"code": "invalid_sound_playback", "resource": name,
+                                   "path": relative, "field": "compression",
+                                   "message": "Unknown sound playback mode"})
             if kind != "GMSprite":
                 continue
             sprites += 1
@@ -1037,6 +1065,107 @@ class GameMakerProject:
         data["textureGroupId"] = {"name": group_name, "path": f"texturegroups/{group_name}"}
         _write_yy(path, data)
         return {"name": name, "texture_group": group_name}
+
+    def inspect_sound(self, name: str) -> dict[str, Any]:
+        """Inspect stored sound settings and the actual imported audio file."""
+        reference, data = self._typed_resource_data(name, "GMSound")
+        directory = self._inside_project(reference["path"]).parent
+        source = sound_filename(directory, data.get("soundFile"))
+        actual = sound_info(str(source))
+        return {
+            "name": name, "path": reference["path"],
+            "source": source.relative_to(self.root).as_posix(),
+            "duration": data.get("duration"), "actual_duration": actual["duration"],
+            "channels": actual["channels"], "source_sample_rate": actual["sample_rate"],
+            "bytes": actual["bytes"], "volume": data.get("volume"),
+            "playback_mode": next((key for key, value in PLAYBACK_MODES.items()
+                                   if value == data.get("compression")), None),
+            "audio_group": (data.get("audioGroupId") or {}).get("name"),
+            "export_sample_rate": data.get("sampleRate"),
+            "export_bit_rate": data.get("bitRate"),
+        }
+
+    def create_sound(self, name: str, source_path: str) -> dict[str, Any]:
+        """Import one WAV, MP3, or OGG file as a new sound asset."""
+        source, content, details = sound_source(source_path)
+        directory = self._new_resource_directory(name, "sounds")
+        filename = name + source.suffix.lower()
+        relative = f"sounds/{name}/{name}.yy"
+        metadata = sound_metadata(name, filename, details["duration"])
+        with _creating_directory(directory):
+            _atomic_write(directory / filename, content, expected=None)
+            _write_yy(directory / f"{name}.yy", metadata)
+            _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative}})
+        return {"name": name, "path": relative, "duration": details["duration"],
+                "source": f"sounds/{name}/{filename}"}
+
+    def replace_sound_file(self, name: str, source_path: str) -> dict[str, Any]:
+        """Stage new audio before switching metadata; retain externally changed old files."""
+        reference, data = self._typed_resource_data(name, "GMSound")
+        metadata_path = self._inside_project(reference["path"])
+        old_path = sound_filename(metadata_path.parent, data.get("soundFile"))
+        old_content = old_path.read_bytes()
+        source, content, details = sound_source(source_path)
+        filename = f"{name}_{uuid.uuid4().hex}{source.suffix.lower()}"
+        new_path = metadata_path.parent / filename
+        data["soundFile"] = filename
+        data["duration"] = details["duration"]
+        _atomic_write(new_path, content, expected=None)
+        try:
+            _write_yy(metadata_path, data)
+        except Exception:
+            try:
+                _check_unchanged({new_path: content})
+                new_path.unlink()
+            except (OSError, ValueError) as cleanup_error:
+                raise ValueError(f"Sound replacement failed; staged file needs cleanup: {new_path}") \
+                    from cleanup_error
+            raise
+        pending = []
+        try:
+            _check_unchanged({old_path: old_content})
+            old_path.unlink()
+        except (OSError, ValueError):
+            pending.append(old_path.relative_to(self.root).as_posix())
+        return {"name": name, "source": new_path.relative_to(self.root).as_posix(),
+                "duration": details["duration"], "cleanup_pending": pending}
+
+    def set_sound_volume(self, name: str, volume: float) -> dict[str, Any]:
+        """Set asset-level gain from zero to one."""
+        _finite_number(volume, "Volume")
+        if not 0 <= volume <= 1:
+            raise ValueError("Volume must be between 0 and 1")
+        reference, data = self._typed_resource_data(name, "GMSound")
+        data["volume"] = volume
+        _write_yy(self._inside_project(reference["path"]), data)
+        return {"name": name, "volume": volume}
+
+    def set_sound_playback_mode(self, name: str, mode: str) -> dict[str, Any]:
+        """Choose uncompressed, compressed, uncompress-on-load, or streamed audio."""
+        if not isinstance(mode, str) or mode not in PLAYBACK_MODES:
+            raise ValueError(f"Playback mode must be one of: {', '.join(PLAYBACK_MODES)}")
+        reference, data = self._typed_resource_data(name, "GMSound")
+        if mode == "streamed" and (data.get("audioGroupId") or {}).get("name") != "audiogroup_default":
+            raise ValueError("Move sound to audiogroup_default before enabling streaming")
+        data["compression"] = PLAYBACK_MODES[mode]
+        _write_yy(self._inside_project(reference["path"]), data)
+        return {"name": name, "playback_mode": mode}
+
+    def set_sound_audio_group(self, name: str, group_name: str) -> dict[str, Any]:
+        """Assign an existing project audio group to a non-streamed sound."""
+        project = read_yy(self.file)
+        groups = project.get("AudioGroups", [])
+        if not isinstance(groups, list) or not any(
+            isinstance(group, dict) and group.get("name") == group_name for group in groups
+        ):
+            raise ValueError(f"Audio group not found: {group_name}")
+        reference, data = self._typed_resource_data(name, "GMSound")
+        if data.get("compression") == PLAYBACK_MODES["streamed"] \
+                and group_name != "audiogroup_default":
+            raise ValueError("Streamed sounds must use audiogroup_default")
+        data["audioGroupId"] = {"name": group_name, "path": f"audiogroups/{group_name}"}
+        _write_yy(self._inside_project(reference["path"]), data)
+        return {"name": name, "audio_group": group_name}
 
     def create_object(self, name: str) -> dict[str, str]:
         """Create an empty object; sprite and events are assigned separately."""

@@ -20,7 +20,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Games/Entertainment",
 ]
-dependencies = ["mcp>=2,<3", "Pillow>=10"]
+dependencies = ["mcp>=2,<3", "Pillow>=10", "mutagen>=1.47,<2"]
 
 [project.urls]
 Repository = "https://github.com/Arthod/gms2-mcp-server"

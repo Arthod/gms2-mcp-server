@@ -1,4 +1,5 @@
 import json
+import wave
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,123 @@ def make_project(tmp_path):
     )
     (obj / "Create_0.gml").write_text("speed = 4;\n", encoding="utf-8")
     return project
+
+
+def make_wav(path, frames=2205):
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(22050)
+        audio.writeframes(b"\0\0" * frames)
+
+
+def test_sound_create_inspect_replace_and_validate(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "first.wav"
+    second = tmp_path / "second.wav"
+    make_wav(first)
+    make_wav(second, frames=4410)
+    result = project.create_sound("snd_step", str(first))
+    assert result["duration"] == pytest.approx(0.1)
+    assert project.list_resources("GMSound")[0]["name"] == "snd_step"
+    assert project.inspect_sound("snd_step")["source_sample_rate"] == 22050
+    assert project.inspect_sound("snd_step")["channels"] == 1
+    assert project.validate_project()["issues"] == []
+
+    old_file = tmp_path / "sounds/snd_step/snd_step.wav"
+    assert project.set_sound_volume("snd_step", 0.4)["volume"] == 0.4
+    assert project.set_sound_playback_mode("snd_step", "compressed")["playback_mode"] == "compressed"
+    replaced = project.replace_sound_file("snd_step", str(second))
+    assert replaced["duration"] == pytest.approx(0.2)
+    assert replaced["cleanup_pending"] == []
+    assert not old_file.exists()
+    assert project.inspect_sound("snd_step")["volume"] == 0.4
+    assert project.inspect_sound("snd_step")["playback_mode"] == "compressed"
+    assert project.validate_project()["issues"] == []
+
+
+def test_sound_rejects_invalid_sources_and_settings_without_changes(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    bad = tmp_path / "bad.wav"
+    bad.write_bytes(b"not audio")
+    with pytest.raises(ValueError, match="Cannot decode sound"):
+        project.create_sound("snd_bad", str(bad))
+    assert not (tmp_path / "sounds/snd_bad").exists()
+    source = tmp_path / "step.wav"
+    make_wav(source)
+    project.create_sound("snd_step", str(source))
+    before = project.get_resource("snd_step")["metadata"]
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        project.set_sound_volume("snd_step", 1.5)
+    with pytest.raises(ValueError, match="Playback mode"):
+        project.set_sound_playback_mode("snd_step", "fast")
+    with pytest.raises(ValueError, match="Audio group not found"):
+        project.set_sound_audio_group("snd_step", "missing")
+    assert project.get_resource("snd_step")["metadata"] == before
+
+
+def test_sound_replacement_recovers_from_metadata_failure(tmp_path, monkeypatch):
+    import gms2_mcp.project as project_module
+
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "first.wav"
+    second = tmp_path / "second.wav"
+    make_wav(first)
+    make_wav(second, frames=4410)
+    project.create_sound("snd_step", str(first))
+    directory = tmp_path / "sounds/snd_step"
+    before = {path.name: path.read_bytes() for path in directory.iterdir()}
+
+    def fail_metadata(*_args):
+        raise OSError("metadata locked")
+
+    monkeypatch.setattr(project_module, "_write_yy", fail_metadata)
+    with pytest.raises(OSError, match="metadata locked"):
+        project.replace_sound_file("snd_step", str(second))
+    assert {path.name: path.read_bytes() for path in directory.iterdir()} == before
+
+
+def test_sound_replacement_reports_old_file_changed_during_update(tmp_path, monkeypatch):
+    import gms2_mcp.project as project_module
+
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "first.wav"
+    second = tmp_path / "second.wav"
+    make_wav(first)
+    make_wav(second, frames=4410)
+    project.create_sound("snd_step", str(first))
+    old_file = tmp_path / "sounds/snd_step/snd_step.wav"
+    write_metadata = project_module._write_yy
+
+    def external_edit(path, data):
+        old_file.write_bytes(b"external edit")
+        write_metadata(path, data)
+
+    monkeypatch.setattr(project_module, "_write_yy", external_edit)
+    result = project.replace_sound_file("snd_step", str(second))
+    assert old_file.read_bytes() == b"external edit"
+    assert result["cleanup_pending"] == ["sounds/snd_step/snd_step.wav"]
+    assert project.inspect_sound("snd_step")["actual_duration"] == pytest.approx(0.2)
+
+
+def test_sound_validation_reports_missing_file_and_streaming_group_rule(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "step.wav"
+    make_wav(source)
+    project.create_sound("snd_step", str(source))
+    yyp = read_yy(project.file)
+    yyp["AudioGroups"] = [{"name": "audiogroup_default"}, {"name": "ambience"}]
+    project.file.write_text(json.dumps(yyp), encoding="utf-8")
+    assert project.set_sound_audio_group("snd_step", "ambience")["audio_group"] == "ambience"
+    with pytest.raises(ValueError, match="audiogroup_default"):
+        project.set_sound_playback_mode("snd_step", "streamed")
+    project.set_sound_audio_group("snd_step", "audiogroup_default")
+    project.set_sound_playback_mode("snd_step", "streamed")
+    with pytest.raises(ValueError, match="Streamed sounds"):
+        project.set_sound_audio_group("snd_step", "ambience")
+    (tmp_path / "sounds/snd_step/snd_step.wav").unlink()
+    assert any(issue["code"] == "invalid_sound_source"
+               for issue in project.validate_project()["issues"])
 
 
 def test_lists_and_reads_resources(tmp_path):

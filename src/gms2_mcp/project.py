@@ -88,6 +88,13 @@ def _room_view(room: dict, index: int) -> dict:
     return view
 
 
+def _room_view_settings(room: dict) -> dict:
+    settings = room.get("viewSettings")
+    if not isinstance(settings, dict) or settings.get("inheritViewSettings"):
+        raise ValueError("View settings are missing or inherited")
+    return settings
+
+
 def _room_rectangle(x: int, y: int, width: int, height: int) -> None:
     if any(type(value) is not int for value in (x, y, width, height)):
         raise ValueError("Rectangle coordinates and dimensions must be integers")
@@ -2027,9 +2034,7 @@ class GameMakerProject:
         if type(enabled) is not bool:
             raise ValueError("Enabled must be a boolean")
         path, room = self._room(room_name)
-        settings = room.get("viewSettings")
-        if not isinstance(settings, dict) or settings.get("inheritViewSettings"):
-            raise ValueError("View settings are missing or inherited")
+        settings = _room_view_settings(room)
         settings["enableViews"] = enabled
         _write_yy(path, room)
         return {"room": room_name, "enabled": enabled}
@@ -2041,9 +2046,7 @@ class GameMakerProject:
         if type(clear) is not bool:
             raise ValueError("Clear must be a boolean")
         path, room = self._room(room_name)
-        settings = room.get("viewSettings")
-        if not isinstance(settings, dict) or settings.get("inheritViewSettings"):
-            raise ValueError("View settings are missing or inherited")
+        settings = _room_view_settings(room)
         settings["clearViewBackground"] = clear
         _write_yy(path, room)
         return {"room": room_name, "clear": clear}
@@ -2053,9 +2056,7 @@ class GameMakerProject:
         if type(clear) is not bool:
             raise ValueError("Clear must be a boolean")
         path, room = self._room(room_name)
-        settings = room.get("viewSettings")
-        if not isinstance(settings, dict) or settings.get("inheritViewSettings"):
-            raise ValueError("View settings are missing or inherited")
+        settings = _room_view_settings(room)
         settings["clearDisplayBuffer"] = clear
         _write_yy(path, room)
         return {"room": room_name, "clear": clear}

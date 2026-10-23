@@ -1,6 +1,6 @@
 # GameMaker MCP Server
 
-A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for inspecting and editing GameMaker projects. It works on `.yyp`, `.yy`, `.gml`, and sprite PNG files without requiring the GameMaker IDE to stay open. The tools are small operations that an MCP client can combine: create a resource, set its properties, edit code, and place instances.
+A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for inspecting and editing GameMaker projects. It works with project metadata, GML, sprites, sounds, fonts, and Included Files without requiring the GameMaker IDE to stay open. The tools are small operations that an MCP client can combine: create a resource, set its properties, edit code, and place instances.
 
 **Status:** public alpha (`0.1.0`). The server supports a documented subset of GameMaker's project format. It is not affiliated with GameMaker or OpenAI. Use version control, inspect changes, and compile in GameMaker after editing. See [compatibility and known limits](docs/release-review.md).
 
@@ -41,7 +41,7 @@ Every tool takes `project_file`, the absolute path to an existing `.yyp` file. G
 
 The server does not decide game mechanics or generate art. An MCP client can use these tools to implement those choices in a project.
 
-`validate_project` returns issues with a stable `code`, the owning `resource`, the metadata `path`, and a `message`. Broken references also include `field` to locate the exact link. It checks room order, instance creation order, object sprites and collision targets, room instances, placed sprites, backgrounds, and camera follow targets. It does not parse GML or replace an IDE build.
+`validate_project` returns issues with a stable `code`, the owning `resource`, the metadata `path`, and a `message`. Broken references also include `field` to locate the exact link. It checks resource files, room order, instance creation order, object sprites and collision targets, room instances, placed sprites, backgrounds, and camera follow targets. It does not parse GML or replace an IDE build.
 
 ## Tool catalog
 
@@ -111,7 +111,7 @@ GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settin
 
 ## Safety and compatibility
 
-The server writes directly to the files of the project supplied by the caller. Writes check that each file still matches the bytes read for that operation and reject a detected conflict. Preview revisions let you also detect changes between a preview and its write. There is no project-wide lock, so an editor saving in the brief interval between the final check and file replacement can still race; avoid simultaneous saves during large edits. Multi-file rollback is best effort, not an operating-system transaction, and will not overwrite a file changed by another editor after this server wrote it. Restrict which MCP clients and users can call this local server, and review imported image paths because image inputs can be read from outside the project. See [SECURITY.md](SECURITY.md).
+The server writes directly to the files of the project supplied by the caller. Writes check that each file still matches the bytes read for that operation and reject a detected conflict. Preview revisions let you also detect changes between a preview and its write. There is no project-wide lock, so an editor saving in the brief interval between the final check and file replacement can still race; avoid simultaneous saves during large edits. Multi-file rollback is best effort, not an operating-system transaction, and will not overwrite a file changed by another editor after this server wrote it. Restrict which MCP clients and users can call this local server; sprite, sound, and Included File source paths can refer to files outside the project. See [SECURITY.md](SECURITY.md).
 
 Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not run projects. See the [release review](docs/release-review.md) for planned coverage and gates.
 
@@ -119,7 +119,7 @@ GameMaker format references: [Project Format](https://manual.gamemaker.io/lts/en
 
 ## Development and attribution
 
-The server package is in `src/gms2_mcp/`: `server.py` exposes MCP tools, `project.py` owns project operations, `compiler.py` runs Igor, `metadata.py` handles GameMaker metadata and atomic writes, `sprites.py` handles sprite metadata and PNG work, and `fonts.py` handles font metadata and validation. Tests use disposable project fixtures.
+The server package is in `src/gms2_mcp/`: `server.py` exposes MCP tools, `project.py` owns project operations, `compiler.py` runs Igor, and the other modules handle metadata, sprites, sounds, fonts, tile maps, Included Files, and object events. Tests use disposable project fixtures.
 
 ```sh
 python -m pip install -e ".[dev]"

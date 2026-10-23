@@ -854,6 +854,28 @@ def test_draw_gui_event_can_be_added_and_removed(tmp_path):
     assert project.get_resource("obj_player")["metadata"]["eventList"] == []
 
 
+def test_gesture_event_lifecycle(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    cases = [
+        ("Gesture", 0, "Gesture_0.gml", 13),
+        ("Gesture", 76, "Gesture_76.gml", 13),
+    ]
+    for name, number, filename, event_type in cases:
+        project.create_object_event("obj_player", name, number)
+        project.set_object_event_code("obj_player", name, "show_debug_message(1);\n", number)
+        source = f"objects/obj_player/{filename}"
+        assert project.read_gml(source) == "show_debug_message(1);\n"
+        assert any(item["event_name"] == name and item["event_number"] == number
+                   and item["event_type"] == event_type and item["source"] == source
+                   and item["source_exists"]
+                   for item in project.list_object_events("obj_player"))
+    assert project.validate_project()["issues"] == []
+    for name, number, filename, _ in cases:
+        project.remove_object_event("obj_player", name, number)
+        assert not (tmp_path / "objects/obj_player" / filename).exists()
+    assert project.get_resource("obj_player")["metadata"]["eventList"] == []
+
+
 def test_object_event_families_and_collision_targets(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     project.create_object("obj_enemy")
@@ -903,7 +925,8 @@ def test_object_event_validation_covers_new_families(tmp_path):
 def test_object_event_rejects_invalid_subevents(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     for name, number in (("Alarm", 12), ("Mouse", 49), ("Async", 5),
-                         ("Key Release", 300), ("Create", 1)):
+                         ("Key Release", 300), ("Create", 1),
+                         ("Gesture", 13), ("Gesture", 63), ("Gesture", 77)):
         with pytest.raises(ValueError):
             project.create_object_event("obj_player", name, number)
     with pytest.raises(ValueError, match="collision_object"):

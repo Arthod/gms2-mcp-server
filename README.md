@@ -89,9 +89,10 @@ Use `list_object_events` to see an object's current events, subevent numbers, co
 | Alarm | 0–11. |
 | Keyboard, Key Press, Key Release | GameMaker key code, 0–255; for example, 65 for A. |
 | Mouse | 0–11 for local events, 50–58 for global button events, 60–61 for wheel events. |
+| Gesture | 0–12 for instance gestures; 64–76 for global gestures. |
 | Other, Async | Explicit number from GameMaker's supported Other events; Async accepts the documented asynchronous subevents. |
 
-For example, create `Mouse` event 53 for a global left press, or create `Collision` with `collision_object="obj_enemy"`. The corresponding GML files are `Mouse_53.gml` and `Collision_obj_enemy.gml`. The server validates known subevent numbers and checks the target object. Gesture and Pre Create events are not yet covered by these write tools; existing events of unknown types remain visible in `list_object_events`.
+For example, create `Mouse` event 53 for a global left press, `Gesture` event 64 for a global tap, or `Collision` with `collision_object="obj_enemy"`. The corresponding GML files are `Mouse_53.gml`, `Gesture_64.gml`, and `Collision_obj_enemy.gml`. The server validates known subevent numbers and checks the collision target. Existing events of unknown types remain visible in `list_object_events`. GameMaker's [Gesture Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Gesture_Events.htm) and [event constants](https://manual.gamemaker.io/lts/en/GameMaker_Language/GML_Reference/Asset_Management/Objects/Object_Events/event_perform.htm) describe when each gesture fires. Pre Create is not exposed by these write tools: a type-14 event entry caused the tested 2024.13 asset compiler to crash during load.
 
 ### Compile a project
 

@@ -34,6 +34,8 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     project.set_object_sprite("obj_marker", "spr_marker")
     project.create_object_event("obj_marker", "Create")
     project.set_object_event_code("obj_marker", "Create", "image_speed = 0;\n")
+    project.create_object_event("obj_marker", "Gesture", 64)
+    project.set_object_event_code("obj_marker", "Gesture", "image_alpha = 1;\n", 64)
 
     project.create_script("scr_fixture")
     project.set_script_code("scr_fixture", "function fixture_value() { return 1; }\n")
@@ -73,6 +75,7 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     assert room["instanceCreationOrder"][0]["name"] == instance["name"]
     assert read_yy(destination / "objects" / "obj_marker" / "obj_marker.yy")["spriteId"]["name"] == "spr_marker"
     assert (destination / "objects" / "obj_marker" / "Create_0.gml").read_text().strip() == "image_speed = 0;"
+    assert (destination / "objects" / "obj_marker" / "Gesture_64.gml").read_text().strip() == "image_alpha = 1;"
     assert project.inspect_sound("snd_fixture")["actual_duration"] == pytest.approx(0.1)
     return project
 
@@ -88,7 +91,9 @@ def test_validation_finds_broken_resource_links(tmp_path: Path) -> None:
     obj = read_yy(object_file)
     obj["spriteId"] = {"name": "missing_sprite", "path": "sprites/missing_sprite/missing_sprite.yy"}
     obj["spriteMaskId"] = {"name": "spr_marker", "path": "sprites/old/old.yy"}
-    obj["eventList"][1]["collisionObjectId"] = {
+    collision_index = next(index for index, event in enumerate(obj["eventList"])
+                           if event["eventType"] == 4)
+    obj["eventList"][collision_index]["collisionObjectId"] = {
         "name": "missing_object", "path": "objects/missing_object/missing_object.yy",
     }
     object_file.write_text(json.dumps(obj), encoding="utf-8")
@@ -118,7 +123,7 @@ def test_validation_finds_broken_resource_links(tmp_path: Path) -> None:
     found = {(item["code"], item.get("field")) for item in issues}
     assert ("missing_resource_reference", "spriteId") in found
     assert ("resource_path_mismatch", "spriteMaskId") in found
-    assert ("missing_resource_reference", "eventList[1].collisionObjectId") in found
+    assert ("missing_resource_reference", f"eventList[{collision_index}].collisionObjectId") in found
     assert ("resource_type_mismatch", "layers[0].instances[0].objectId") in found
     assert ("resource_type_mismatch", "layers[1].spriteId") in found
     assert ("resource_path_mismatch", "layers[2].assets[0].spriteId") in found
@@ -168,4 +173,7 @@ def test_igor_compiles_edited_gamemaker_fixture(tmp_path: Path) -> None:
         str(project.file), os.environ[keys[0]], os.environ[keys[1]],
         user_folder=os.environ[keys[2]],
     )
+    if "Reason Code - 0000002A" in result["output"]:
+        assert "SUCCESSFUL LOAD AND LINK" in result["output"]
+        pytest.skip("GameMaker account lacks Windows packaging permission after asset load")
     assert result["status"] == "success", result["output"][-4000:]

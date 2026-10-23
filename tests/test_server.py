@@ -155,6 +155,17 @@ def test_list_resources_over_mcp(tmp_path):
             assert listed.structured_content["result"][0]["source"] == (
                 "objects/obj_empty/Alarm_2.gml"
             )
+            gesture = await client.call_tool("create_object_event", {
+                "project_file": str(project_file), "object_name": "obj_empty",
+                "event_name": "Gesture", "event_number": 64,
+            })
+            assert not gesture.is_error
+            listed = await client.call_tool("list_object_events", {
+                "project_file": str(project_file), "object_name": "obj_empty",
+            })
+            assert any(event["source"] == "objects/obj_empty/Gesture_64.gml"
+                       and event["event_name"] == "Gesture"
+                       for event in listed.structured_content["result"])
 
     asyncio.run(call_server())
 

@@ -33,7 +33,7 @@ Add narrow read tools before writes. Keep operations general and preserve unrela
 | Family | Why it is useful | Initial scope |
 | --- | --- | --- |
 | Other room visual assets | Room asset layers support placed sprite graphics. | Add sequence, text, and particle elements when their metadata formats are verified. |
-| Remaining object events | Collision, alarms, keyboard, mouse, Other, Draw, and async subevents are supported. | Verify Gesture and Pre Create metadata before adding their write operations. |
+| Object event coverage | Gesture now has focused write coverage alongside the earlier event families. | Pre Create type-14 entries crash the tested 2024.13 asset compiler during load; verify IDE-generated metadata and a compatible runtime before supporting writes. |
 | Resource lifecycle | Preview and guarded deletion cover unused resources. | Expand typed dependency analysis if text matching produces excessive false positives. |
 
 GameMaker format references: [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm), and [Asset Browser](https://manual.gamemaker.io/lts/en/Introduction/The_Asset_Browser.htm).

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Gesture support to focused object-event tools, including validation of instance and global subevents and source paths.
 - Added Included File listing, inspection, UTF-8 reads, import, and revision-guarded replacement with safe `datafiles/` paths.
 - Added plain tile set and tile layer creation, bounded tile-region reads, revision-guarded previews and writes, tile data validation, and room-template support.
 - Added WAV, MP3, and OGG Vorbis sound import, inspection, replacement, volume, playback mode, and audio group tools, with source validation and replacement recovery.

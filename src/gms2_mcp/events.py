@@ -25,6 +25,7 @@ EVENT_TYPES = {
     "Key Press": (9, "KeyPress"),
     "Key Release": (10, "KeyRelease"),
     "Clean Up": (12, "CleanUp"),
+    "Gesture": (13, "Gesture"),
 }
 TYPE_NAMES = {value[0]: name for name, value in EVENT_TYPES.items()
               if name not in {"Async", "Draw GUI"}}
@@ -39,6 +40,7 @@ VALID_NUMBERS = {
               *range(40, 48), 58, 59, *range(60, 64), *range(66, 77), 80},
     "Async": {*range(60, 64), *range(66, 77), 80},
     "Draw": {0, 64, 65, *range(72, 78)},
+    "Gesture": {*range(13), *range(64, 77)},
 }
 
 

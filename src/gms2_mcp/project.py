@@ -52,7 +52,7 @@ from .sprites import (
 )
 from .tilemaps import (
     MAX_TILE_CELLS, TILE_INDEX_MASK, decode_tiles, encode_tiles,
-    tile_rectangle, tileset_metadata,
+    tile_rectangle, tile_region_bounds, tileset_metadata,
 )
 
 
@@ -135,6 +135,23 @@ def _room_layer(room: dict, name: str, kind: str | None = None) -> tuple[list[di
     if len(matches) != 1:
         raise ValueError(f"Room layer not found or ambiguous: {name}")
     return matches[0]
+
+
+def _new_room_layer_container(
+    room: dict, name: str, depth: int, parent_layer: str | None,
+) -> list[dict]:
+    _resource_name(name)
+    if type(depth) is not int or not -16000 <= depth <= 16000:
+        raise ValueError("Layer depth must be an integer from -16000 to 16000")
+    layers = list(_room_layers(room.get("layers", [])))
+    if any(layer.get("name") == name for _, layer, _ in layers):
+        raise ValueError(f"Room layer already exists: {name}")
+    if any(item.get("name") == name for _, layer, _ in layers
+           for item in layer.get("instances", [])):
+        raise ValueError(f"Layer name conflicts with an instance: {name}")
+    if parent_layer is None:
+        return room.setdefault("layers", [])
+    return _room_layer(room, parent_layer)[1].setdefault("layers", [])
 
 
 def _room_instance(room: dict, name: str) -> tuple[dict, dict]:
@@ -1747,19 +1764,12 @@ class GameMakerProject:
         depth: int, width: int, height: int, parent_layer: str | None = None,
     ) -> dict[str, Any]:
         """Create an empty tile map layer with explicit dimensions in cells."""
-        _resource_name(layer_name)
-        if type(depth) is not int or not -16000 <= depth <= 16000:
-            raise ValueError("Layer depth must be an integer from -16000 to 16000")
         if (type(width) is not int or type(height) is not int or width <= 0 or height <= 0
                 or width * height > MAX_TILE_CELLS):
             raise ValueError("Tile map must contain between 1 and 262144 cells")
         tileset = self._typed_resource(tileset_name, "GMTileSet")
         path, room = self._room(room_name)
-        if any(layer.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))):
-            raise ValueError(f"Room layer already exists: {layer_name}")
-        if any(item.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))
-               for item in layer.get("instances", [])):
-            raise ValueError(f"Layer name conflicts with an instance: {layer_name}")
+        container = _new_room_layer_container(room, layer_name, depth, parent_layer)
         layer = {
             "$GMRTileLayer": "", "%Name": layer_name,
             "depth": depth, "effectEnabled": True, "effectType": None,
@@ -1773,9 +1783,6 @@ class GameMakerProject:
             "userdefinedDepth": True, "visible": True,
             "x": 0, "y": 0,
         }
-        container = room.setdefault("layers", [])
-        if parent_layer is not None:
-            container = _room_layer(room, parent_layer)[1].setdefault("layers", [])
         container.append(layer)
         _write_yy(path, room)
         return {"room": room_name, "layer": layer_name,
@@ -1788,10 +1795,7 @@ class GameMakerProject:
         """Read a bounded rectangle of raw tile data values."""
         _, room = self._room(room_name)
         layer, columns, rows, cells = _tile_layer(room, layer_name)
-        if (type(width) is not int or type(height) is not int or width <= 0 or height <= 0
-                or width * height > 4096):
-            raise ValueError("Tile region must contain between 1 and 4096 cells")
-        tile_rectangle(x, y, [[0] * width for _ in range(height)], columns, rows)
+        tile_region_bounds(x, y, width, height, columns, rows)
         values = [cells[(y + row) * columns + x:(y + row) * columns + x + width]
                   for row in range(height)]
         return {"room": room_name, "layer": layer_name,
@@ -1804,6 +1808,15 @@ class GameMakerProject:
     ) -> dict[str, Any]:
         """Preview exact cell changes and capture the room revision."""
         path, room = self._room(room_name)
+        _, _, _, _, tileset_name, changes = self._prepare_tile_edit(
+            room, layer_name, x, y, values,
+        )
+        return {"room": room_name, "layer": layer_name, "tileset": tileset_name,
+                "changes": changes, "revision": _revision({path: room.original}, self.root)}
+
+    def _prepare_tile_edit(
+        self, room: dict, layer_name: str, x: int, y: int, values: list[list[int]],
+    ) -> tuple[dict, int, int, list[int], str, list[dict[str, int]]]:
         layer, columns, rows, cells = _tile_layer(room, layer_name)
         tile_rectangle(x, y, values, columns, rows)
         tileset_name = _tile_set_name(layer)
@@ -1821,52 +1834,40 @@ class GameMakerProject:
                 if before != value:
                     changes.append({"x": cell_x, "y": cell_y,
                                     "before": before, "after": value})
-        return {"room": room_name, "layer": layer_name, "tileset": tileset_name,
-                "changes": changes, "revision": _revision({path: room.original}, self.root)}
+        return layer, columns, rows, cells, tileset_name, changes
 
     def write_tile_region(
         self, room_name: str, layer_name: str, x: int, y: int,
         values: list[list[int]], expected_revision: str,
     ) -> dict[str, Any]:
         """Apply a previewed rectangle only if the room is unchanged."""
-        preview = self.preview_tile_region(room_name, layer_name, x, y, values)
-        if preview["revision"] != expected_revision:
-            raise ValueError("Room changed since tile edit preview")
-        if not preview["changes"]:
-            return {"room": room_name, "layer": layer_name, "changed": 0}
         path, room = self._room(room_name)
-        layer, columns, rows, cells = _tile_layer(room, layer_name)
+        layer, columns, rows, cells, _, changes = self._prepare_tile_edit(
+            room, layer_name, x, y, values,
+        )
         if _revision({path: room.original}, self.root) != expected_revision:
             raise ValueError("Room changed since tile edit preview")
+        if not changes:
+            return {"room": room_name, "layer": layer_name, "changed": 0}
         for row_index, row in enumerate(values):
             start = (y + row_index) * columns + x
             cells[start:start + len(row)] = row
         layer["tiles"] = encode_tiles(columns, rows, cells)
         _write_yy(path, room)
         return {"room": room_name, "layer": layer_name,
-                "changed": len(preview["changes"])}
+                "changed": len(changes)}
 
     def create_room_layer(
         self, room_name: str, layer_name: str, layer_type: str,
         depth: int, parent_layer: str | None = None,
     ) -> dict[str, Any]:
         """Create one empty instance, background, or asset layer, optionally nested."""
-        _resource_name(layer_name)
         kinds = {"instance": "GMRInstanceLayer", "background": "GMRBackgroundLayer",
                  "asset": "GMRAssetLayer"}
         if layer_type not in kinds:
             raise ValueError("Layer type must be instance, background, or asset")
-        if type(depth) is not int or not -16000 <= depth <= 16000:
-            raise ValueError("Layer depth must be an integer from -16000 to 16000")
         path, room = self._room(room_name)
-        if any(layer.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))):
-            raise ValueError(f"Room layer already exists: {layer_name}")
-        if any(item.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))
-               for item in layer.get("instances", [])):
-            raise ValueError(f"Layer name conflicts with an instance: {layer_name}")
-        container = room.setdefault("layers", [])
-        if parent_layer is not None:
-            container = _room_layer(room, parent_layer)[1].setdefault("layers", [])
+        container = _new_room_layer_container(room, layer_name, depth, parent_layer)
         kind = kinds[layer_type]
         layer = {
             f"${kind}": "", "%Name": layer_name, "depth": depth,

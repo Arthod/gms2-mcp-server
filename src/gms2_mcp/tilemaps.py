@@ -108,17 +108,24 @@ def encode_tiles(width: int, height: int, cells: list[int]) -> dict[str, Any]:
 
 
 def tile_rectangle(x: int, y: int, values: list[list[int]], width: int, height: int) -> None:
-    if type(x) is not int or type(y) is not int or x < 0 or y < 0:
-        raise ValueError("Tile rectangle origin must be nonnegative integers")
     if not isinstance(values, list) or not values or not isinstance(values[0], list) \
             or not values[0]:
         raise ValueError("Tile rectangle must contain at least one row and column")
     columns = len(values[0])
-    if (len(values) * columns > MAX_EDIT_CELLS or x + columns > width
-            or y + len(values) > height):
-        raise ValueError("Tile rectangle is out of bounds or exceeds 4096 cells")
+    tile_region_bounds(x, y, columns, len(values), width, height)
     for row in values:
         if not isinstance(row, list) or len(row) != columns or any(
             type(value) is not int or not 0 <= value <= MAX_TILE_VALUE for value in row
         ):
             raise ValueError("Tile rectangle rows must have equal widths and valid cell values")
+
+
+def tile_region_bounds(
+    x: int, y: int, columns: int, rows: int, width: int, height: int,
+) -> None:
+    if type(x) is not int or type(y) is not int or x < 0 or y < 0:
+        raise ValueError("Tile rectangle origin must be nonnegative integers")
+    if (type(columns) is not int or type(rows) is not int or columns <= 0 or rows <= 0
+            or columns * rows > MAX_EDIT_CELLS or x + columns > width
+            or y + rows > height):
+        raise ValueError("Tile rectangle is out of bounds or exceeds 4096 cells")

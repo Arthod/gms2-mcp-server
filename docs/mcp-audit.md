@@ -5,7 +5,7 @@ Audited against the [MCP 2026-07-28 tools specification](https://modelcontextpro
 ## Verified behavior
 
 - The server uses the Python SDK's stdio transport. A subprocess MCP client test initializes the server, lists tools, calls a tool, and receives a tool error. The server itself does not print to stdout.
-- All 91 tools have valid, distinct names, descriptions, input schemas, output schemas, and effect annotations. The SDK handles JSON-RPC framing, schema validation, and tool result conversion.
+- The tools in the [README catalog](../README.md#tool-catalog) have valid, distinct names, descriptions, input schemas, output schemas, and effect annotations. The SDK handles JSON-RPC framing, schema validation, and tool result conversion.
 - Expected invalid project paths, resource names, and file access failures become `isError: true` tool results with actionable text. Unexpected exceptions remain SDK-reported crashes without leaking their details to the client.
 - Read tools are marked read-only and idempotent. Setters that replace existing values are marked destructive; the deterministic setters also advertise idempotence. Sprite imports and Igor compilation advertise that they reach outside the selected project.
 - Each tool call constructs its own project view. There is no hidden project selection or mutable cross-request cache. The SDK runs synchronous handlers on worker threads, so a long compile does not block protocol message handling.

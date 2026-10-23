@@ -20,7 +20,7 @@ async def check_server(command: Path, project_file: Path) -> None:
     async with Client(StdioServerParameters(command=str(command), env=env)) as client:
         tools = await client.list_tools()
         names = {tool.name for tool in tools.tools}
-        assert len(names) >= 91, f"Expected at least 91 MCP tools, found {len(names)}"
+        assert len(names) == len(tools.tools), "MCP tool names must be unique"
         assert {"validate_project", "get_resource", "compile_project",
                 "create_sound", "inspect_sound", "replace_sound_file",
                 "create_tileset", "read_tile_region", "write_tile_region",

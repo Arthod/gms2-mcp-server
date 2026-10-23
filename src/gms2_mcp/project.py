@@ -22,8 +22,10 @@ from .metadata import (
     _append_yy_array,
     _append_yy_array_source,
     _append_yy_arrays,
+    _check_unchanged,
     _creating_directory,
     _read_text_with_bom,
+    _revision,
     _remove_yy_array_entry_source,
     _write_gml,
     _write_many,
@@ -485,7 +487,8 @@ class GameMakerProject:
 
     def _plan_resource_renames(
         self, renames: dict[str, str],
-    ) -> tuple[list[tuple[Path, Path, Path, Path]], dict[Path, bytes], dict[str, Any]]:
+    ) -> tuple[list[tuple[Path, Path, Path, Path]], dict[Path, bytes],
+               dict[Path, bytes], dict[Path, bytes], dict[str, Any]]:
         """Validate a rename and stage the same file edits used by preview and write."""
         if not isinstance(renames, dict) or not renames:
             raise ValueError("Provide at least one old-to-new resource name")
@@ -516,10 +519,13 @@ class GameMakerProject:
                            + "|".join(re.escape(name) for name in sorted(renames, key=len, reverse=True))
                            + r")(?![A-Za-z0-9_])")
         changes: dict[Path, bytes] = {}
+        scanned: dict[Path, bytes] = {}
+        expected: dict[Path, bytes] = {}
         edits = []
         references = 0
         for path in self._project_text_files():
-            bom, source = _read_text_with_bom(path)
+            bom, source, original = _read_text_with_bom(path)
+            scanned[path] = original
             updated, count = names.subn(lambda match: renames[match.group()], source)
             references += count
             target = path
@@ -532,6 +538,7 @@ class GameMakerProject:
                     break
             if count or target != path:
                 changes[target] = bom + updated.encode("utf-8")
+                expected[target] = original
                 before = path.relative_to(self.root).as_posix()
                 after = target.relative_to(self.root).as_posix()
                 diff = "\n".join(difflib.unified_diff(
@@ -542,23 +549,28 @@ class GameMakerProject:
                               "replacements": count, "diff": diff})
 
         result = {"resources": len(moves), "files": len(changes),
+                  "revision": _revision(scanned, self.root),
                   "references": references,
                   "moves": [{"before": old_dir.relative_to(self.root).as_posix(),
                              "after": new_dir.relative_to(self.root).as_posix()}
                             for old_dir, new_dir, _, _ in moves],
                   "edits": edits}
-        return moves, changes, result
+        return moves, changes, expected, scanned, result
 
     def preview_resource_renames(self, renames: dict[str, str]) -> dict[str, Any]:
         """Show exact text diffs and directory moves without changing the project."""
-        _, _, result = self._plan_resource_renames(renames)
+        _, _, _, _, result = self._plan_resource_renames(renames)
         return result
 
-    def rename_resources(self, renames: dict[str, str], dry_run: bool = False) -> dict:
+    def rename_resources(self, renames: dict[str, str], dry_run: bool = False,
+                         expected_revision: str | None = None) -> dict:
         """Rename sprites and objects using the same plan exposed by preview."""
-        moves, changes, result = self._plan_resource_renames(renames)
+        moves, changes, expected, scanned, result = self._plan_resource_renames(renames)
         if dry_run:
             return {**result, "dry_run": True}
+        if expected_revision is not None and expected_revision != result["revision"]:
+            raise ValueError("Project changed since the rename preview; preview it again")
+        _check_unchanged(scanned)
         moved_dirs: list[tuple[Path, Path]] = []
         moved_files: list[tuple[Path, Path]] = []
         try:
@@ -569,7 +581,7 @@ class GameMakerProject:
                 relocated = new_metadata.parent / old_metadata.name
                 relocated.rename(new_metadata)
                 moved_files.append((relocated, new_metadata))
-            _write_many(changes)
+            _write_many(changes, expected)
         except Exception:
             for old_file, new_file in reversed(moved_files):
                 new_file.rename(old_file)
@@ -607,10 +619,11 @@ class GameMakerProject:
         folder = {"$GMFolder": "", "%Name": name, "folderPath": path,
                   "name": name, "resourceType": "GMFolder", "resourceVersion": "2.0"}
         changes: dict[Path, bytes] = {}
-        bom, source = _read_text_with_bom(self.file)
+        bom, source, project_original = _read_text_with_bom(self.file)
         source = _append_yy_array_source(source, self.file,
                                          "Folders", folder, 0)
         changes[self.file] = bom + source.encode("utf-8")
+        expected = {self.file: project_original}
 
         order_file = self.file.with_suffix(".resource_order")
         if order_file.exists():
@@ -619,11 +632,12 @@ class GameMakerProject:
                         if item["path"].rsplit("/", 1)[0] == path.rsplit("/", 1)[0]]
             entry = {"name": name, "order": max(siblings, default=0) + 1,
                      "path": path}
-            bom, source = _read_text_with_bom(order_file)
+            bom, source, order_original = _read_text_with_bom(order_file)
             source = _append_yy_array_source(source, order_file,
                                              "FolderOrderSettings", entry, 0)
             changes[order_file] = bom + source.encode("utf-8")
-        _write_many(changes)
+            expected[order_file] = order_original
+        _write_many(changes, expected)
         return {"name": name, "path": path}
 
     def move_resource_to_group(self, resource_name: str, group_path: str) -> dict[str, str]:
@@ -660,19 +674,21 @@ class GameMakerProject:
             metadata = read_yy(self._inside_project(resource["path"]))
             if metadata.get("parent", {}).get("path") == path:
                 raise ValueError(f"Asset group contains resources: {path}")
-        bom, source = _read_text_with_bom(self.file)
+        bom, source, project_original = _read_text_with_bom(self.file)
         source = _remove_yy_array_entry_source(source,
                                                "folderPath", path)
         changes = {self.file: bom + source.encode("utf-8")}
+        expected = {self.file: project_original}
         order_file = self.file.with_suffix(".resource_order")
         if order_file.exists():
             order = read_yy(order_file)
             if any(item.get("path") == path for item in order.get("FolderOrderSettings", [])):
-                bom, source = _read_text_with_bom(order_file)
+                bom, source, order_original = _read_text_with_bom(order_file)
                 source = _remove_yy_array_entry_source(source,
                                                        "path", path)
                 changes[order_file] = bom + source.encode("utf-8")
-        _write_many(changes)
+                expected[order_file] = order_original
+        _write_many(changes, expected)
         return {"path": path}
 
     def inspect_sprite(self, name: str) -> dict[str, Any]:
@@ -725,12 +741,14 @@ class GameMakerProject:
         return {"path": relative_path}
 
     def replace_gml_batch(
-        self, edits: list[dict[str, str]], dry_run: bool = False
+        self, edits: list[dict[str, str]], dry_run: bool = False,
+        expected_revision: str | None = None,
     ) -> dict[str, Any]:
         """Validate every exact replacement before writing any GML file."""
         if not edits:
             raise ValueError("At least one GML replacement is required")
         staged: dict[Path, tuple[bytes, str]] = {}
+        originals: dict[Path, bytes] = {}
         for edit in edits:
             relative_path = edit["relative_path"]
             old, new = edit["old"], edit["new"]
@@ -738,7 +756,9 @@ class GameMakerProject:
             if not old:
                 raise ValueError("Old GML snippet must not be empty")
             if path not in staged:
-                staged[path] = _read_text_with_bom(path)
+                bom, source, original = _read_text_with_bom(path)
+                staged[path] = (bom, source)
+                originals[path] = original
             bom, source = staged[path]
             count = source.count(old)
             if count != 1:
@@ -746,10 +766,13 @@ class GameMakerProject:
                     f"Expected one matching GML snippet in {relative_path}; found {count}"
                 )
             staged[path] = (bom, source.replace(old, new, 1))
+        revision = _revision(originals, self.root)
         if not dry_run:
+            if expected_revision is not None and expected_revision != revision:
+                raise ValueError("GML changed since the dry run; review the edits again")
             _write_many({path: bom + source.encode("utf-8")
-                         for path, (bom, source) in staged.items()})
-        return {"files": len(staged), "replacements": len(edits)}
+                         for path, (bom, source) in staged.items()}, originals)
+        return {"files": len(staged), "replacements": len(edits), "revision": revision}
 
     def create_script(self, name: str) -> dict[str, str]:
         """Create an empty script resource and its GML file."""
@@ -1002,7 +1025,6 @@ class GameMakerProject:
                     or left + width > source_width or top + height > source_height):
                 raise ValueError("Sprite region must fit within the source PNG")
         imported = []
-        original_project = self.file.read_bytes()
         with tempfile.TemporaryDirectory() as temporary, Image.open(source) as image:
             try:
                 for index, region in enumerate(regions):
@@ -1016,9 +1038,14 @@ class GameMakerProject:
                     )
                     imported.append(sprite)
             except Exception:
-                _write_many({self.file: original_project})
-                for sprite in imported:
-                    shutil.rmtree(self._inside_project(sprite["path"]).parent)
+                if imported:
+                    project = read_yy(self.file)
+                    created = {sprite["name"] for sprite in imported}
+                    project["resources"] = [entry for entry in project["resources"]
+                                            if entry.get("id", entry).get("name") not in created]
+                    _write_yy(self.file, project)
+                    for sprite in imported:
+                        shutil.rmtree(self._inside_project(sprite["path"]).parent)
                 raise
         return {"sprites": imported}
 
@@ -1063,10 +1090,16 @@ class GameMakerProject:
         tracks[0]["keyframes"] = new_frames["sequence"]["tracks"][0]["keyframes"]
         layer_id = old_layers[0]
 
-        _write_sprite_frames(
-            path.parent, sources, frame_ids, layer_id, target_size, crop_bounds
-        )
-        _write_yy(path, old)
+        try:
+            _write_sprite_frames(
+                path.parent, sources, frame_ids, layer_id, target_size, crop_bounds
+            )
+            _write_yy(path, old)
+        except (OSError, ValueError):
+            for frame_id in frame_ids:
+                (path.parent / f"{frame_id}.png").unlink(missing_ok=True)
+                shutil.rmtree(path.parent / "layers" / frame_id, ignore_errors=True)
+            raise
 
         for frame_id in old_frames:
             (path.parent / f"{frame_id}.png").unlink(missing_ok=True)
@@ -1107,12 +1140,14 @@ class GameMakerProject:
             raise ValueError("Sprite frames or layers have invalid identifiers")
 
         images: dict[Path, bytes] = {}
+        image_originals: dict[Path, bytes] = {}
         for frame_id in frame_ids:
             sources = [path.parent / f"{frame_id}.png"] + [
                 path.parent / "layers" / frame_id / f"{layer_id}.png"
                 for layer_id in layer_ids
             ]
             for source in sources:
+                image_originals[source] = source.read_bytes()
                 with Image.open(source) as image:
                     if image.size != (old_width, old_height):
                         raise ValueError(f"Sprite frame has unexpected size: {source}")
@@ -1122,7 +1157,7 @@ class GameMakerProject:
                     )
                     images[source] = output.getvalue()
 
-        bom, metadata = _read_text_with_bom(path)
+        bom, metadata, metadata_original = _read_text_with_bom(path)
         numbers = _scaled_sprite_geometry(data, width, height)
         for key, value in numbers.items():
             pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?'
@@ -1131,7 +1166,8 @@ class GameMakerProject:
             if count != 1:
                 raise ValueError(f"Expected one {key} field in sprite metadata")
 
-        _write_many({**images, path: bom + metadata.encode("utf-8")})
+        _write_many({**images, path: bom + metadata.encode("utf-8")},
+                    {**image_originals, path: metadata_original})
         return {"name": name, "width": width, "height": height,
                 "frames": len(frame_ids), "layers": len(layer_ids)}
 
@@ -1182,7 +1218,7 @@ class GameMakerProject:
         _write_many({
             source: b"",
             path: _yy_bytes(metadata),
-        })
+        }, {source: None, path: metadata.original})
         return {"object": object_name, "event": event_name, "event_number": event_num,
                 "collision_object": collision_object}
 
@@ -1215,15 +1251,17 @@ class GameMakerProject:
                    if event_identity(event) == (event_type, event_num, collision_object)]
         if len(matches) != 1 or not source.is_file():
             raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
-        original = path.read_bytes()
+        original = metadata.original
+        source_original = source.read_bytes()
         metadata["eventList"] = [event for event in metadata.get("eventList", [])
                                  if event_identity(event) != (event_type, event_num,
                                                               collision_object)]
         _write_yy(path, metadata)
         try:
+            _check_unchanged({source: source_original})
             source.unlink()
-        except OSError:
-            _write_many({path: original})
+        except (OSError, ValueError):
+            _write_many({path: original}, {path: _yy_bytes(metadata)})
             raise
         return {"object": object_name, "event": event_name, "event_number": event_num,
                 "collision_object": collision_object}

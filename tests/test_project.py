@@ -69,7 +69,7 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
     assert preview["resources"] == 2 and preview["dry_run"] is True
     assert preview["edits"] == details["edits"]
     assert source.exists()
-    result = project.rename_resources(names)
+    result = project.rename_resources(names, expected_revision=details["revision"])
     assert result["resources"] == 2 and result["dry_run"] is False
     assert result["edits"] == details["edits"]
     assert not (tmp_path / "objects/obj_player").exists()
@@ -94,6 +94,18 @@ def test_rename_resources_rejects_collisions_without_changes(tmp_path):
         project.find_resource_references("obj_missing")
     assert (tmp_path / "demo.yyp").read_bytes() == original
     assert (tmp_path / "objects/obj_player/obj_player.yy").is_file()
+
+
+def test_rename_rejects_edits_after_preview(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    preview = project.preview_resource_renames({"obj_player": "obj_fighter"})
+    source = tmp_path / "objects/obj_player/Create_0.gml"
+    source.write_text("speed = 8;\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="since the rename preview"):
+        project.rename_resources({"obj_player": "obj_fighter"},
+                                 expected_revision=preview["revision"])
+    assert source.read_text(encoding="utf-8") == "speed = 8;\n"
+    assert not (tmp_path / "objects/obj_fighter").exists()
 
 
 def test_asset_group_primitives_keep_sprite_images_in_place(tmp_path):
@@ -262,7 +274,9 @@ def test_replace_gml_batch_validates_before_writing(tmp_path):
              "old": "missing", "new": "other"}
         ])
     assert path.read_bytes() == b"speed = 4;\r\nhealth = 10;\r\n"
-    assert project.replace_gml_batch(edits) == {"files": 1, "replacements": 2}
+    result = project.replace_gml_batch(edits)
+    assert result["files"] == 1 and result["replacements"] == 2
+    assert len(result["revision"]) == 64
     assert path.read_bytes() == b"speed = 5;\r\nhealth = 12;\r\n"
 
 
@@ -278,14 +292,89 @@ def test_replace_gml_batch_dry_run_across_files(tmp_path):
         {"relative_path": "objects/obj_player/Step_0.gml",
          "old": "health = 10;", "new": "health = 12;"},
     ]
-    assert project.replace_gml_batch(edits, dry_run=True) == {
-        "files": 2, "replacements": 2
-    }
+    preview = project.replace_gml_batch(edits, dry_run=True)
+    assert preview["files"] == 2 and preview["replacements"] == 2
     assert first.read_text(encoding="utf-8") == "speed = 4;"
     assert second.read_text(encoding="utf-8") == "health = 10;"
-    project.replace_gml_batch(edits)
+    project.replace_gml_batch(edits, expected_revision=preview["revision"])
     assert first.read_text(encoding="utf-8") == "speed = 5;"
     assert second.read_text(encoding="utf-8") == "health = 12;"
+
+
+def test_replace_gml_rejects_edits_after_dry_run(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "objects/obj_player/Create_0.gml"
+    edits = [{"relative_path": "objects/obj_player/Create_0.gml",
+              "old": "speed = 4;", "new": "speed = 5;"}]
+    preview = project.replace_gml_batch(edits, dry_run=True)
+    source.write_text("// IDE change\nspeed = 4;\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="since the dry run"):
+        project.replace_gml_batch(edits, expected_revision=preview["revision"])
+    assert source.read_text(encoding="utf-8").startswith("// IDE change")
+
+
+def test_metadata_write_rejects_external_change(tmp_path):
+    from gms2_mcp.metadata import _write_yy
+
+    source = make_project(tmp_path)
+    data = read_yy(source)
+    data["newField"] = 1
+    source.write_text('{"resources":[],"ideField":true}', encoding="utf-8")
+    with pytest.raises(ValueError, match="changed since it was read"):
+        _write_yy(source, data)
+    assert read_yy(source)["ideField"] is True
+
+
+def test_batch_rolls_back_own_edit_but_preserves_external_change(tmp_path, monkeypatch):
+    import gms2_mcp.metadata as metadata_module
+
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "objects/obj_player/Create_0.gml"
+    second = tmp_path / "objects/obj_player/Step_0.gml"
+    second.write_text("health = 10;", encoding="utf-8")
+    original = metadata_module._atomic_write
+
+    def concurrent_edit(path, content, *, expected):
+        if path == second:
+            second.write_text("health = 99;", encoding="utf-8")
+        original(path, content, expected=expected)
+
+    monkeypatch.setattr(metadata_module, "_atomic_write", concurrent_edit)
+    with pytest.raises(ValueError, match="changed since it was read"):
+        project.replace_gml_batch([
+            {"relative_path": "objects/obj_player/Create_0.gml",
+             "old": "speed = 4;", "new": "speed = 5;"},
+            {"relative_path": "objects/obj_player/Step_0.gml",
+             "old": "health = 10;", "new": "health = 12;"},
+        ])
+    assert first.read_text(encoding="utf-8") == "speed = 4;\n"
+    assert second.read_text(encoding="utf-8") == "health = 99;"
+
+
+def test_batch_does_not_undo_external_edit_to_already_written_file(tmp_path, monkeypatch):
+    import gms2_mcp.metadata as metadata_module
+
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "objects/obj_player/Create_0.gml"
+    second = tmp_path / "objects/obj_player/Step_0.gml"
+    second.write_text("health = 10;", encoding="utf-8")
+    original = metadata_module._atomic_write
+
+    def concurrent_edit(path, content, *, expected):
+        if path == second:
+            first.write_text("// IDE saved here\n", encoding="utf-8")
+            raise OSError("simulated failure")
+        original(path, content, expected=expected)
+
+    monkeypatch.setattr(metadata_module, "_atomic_write", concurrent_edit)
+    with pytest.raises(ValueError, match="Could not safely roll back"):
+        project.replace_gml_batch([
+            {"relative_path": "objects/obj_player/Create_0.gml",
+             "old": "speed = 4;", "new": "speed = 5;"},
+            {"relative_path": "objects/obj_player/Step_0.gml",
+             "old": "health = 10;", "new": "health = 12;"},
+        ])
+    assert first.read_text(encoding="utf-8") == "// IDE saved here\n"
 
 
 def test_replace_gml_batch_restores_prior_files_after_write_failure(tmp_path, monkeypatch):
@@ -298,12 +387,12 @@ def test_replace_gml_batch_restores_prior_files_after_write_failure(tmp_path, mo
     original = metadata_module._atomic_write
     failed = False
 
-    def fail_second_file(path, content):
+    def fail_second_file(path, content, *, expected):
         nonlocal failed
         if path == second and not failed:
             failed = True
             raise OSError("simulated write failure")
-        original(path, content)
+        original(path, content, expected=expected)
 
     monkeypatch.setattr(metadata_module, "_atomic_write", fail_second_file)
     with pytest.raises(OSError, match="simulated"):
@@ -418,7 +507,7 @@ def test_create_sprites_from_regions_rolls_back_partial_import(tmp_path, monkeyp
     project = GameMakerProject(project_file)
     source = tmp_path / "atlas.png"
     Image.new("RGBA", (8, 4), "red").save(source)
-    original = project_file.read_bytes()
+    original = dict(read_yy(project_file))
     create = project.create_sprite
 
     def fail_second(name, *args, **kwargs):
@@ -432,7 +521,7 @@ def test_create_sprites_from_regions_rolls_back_partial_import(tmp_path, monkeyp
             {"name": "spr_first", "left": 0, "top": 0, "width": 4, "height": 4},
             {"name": "spr_second", "left": 4, "top": 0, "width": 4, "height": 4},
         ], fps=8)
-    assert project_file.read_bytes() == original
+    assert read_yy(project_file) == original
     assert not (tmp_path / "sprites/spr_first").exists()
 
 

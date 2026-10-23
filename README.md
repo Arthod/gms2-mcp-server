@@ -36,7 +36,7 @@ Every tool takes `project_file`, the absolute path to an existing `.yyp` file. G
 
 1. Commit or back up the GameMaker project, then call `list_resources` and `validate_project` with its `.yyp` path.
 2. Use `get_resource`, `read_gml`, `list_asset_groups`, and `list_instances` to inspect relevant files.
-3. Make small edits. For GML, use `replace_gml_batch` with `dry_run=true` before applying a multi-file change. To create an object, call `create_object`, then `set_object_sprite`, `create_object_event`, and `set_object_event_code` as needed.
+3. Make small edits. For GML, call `replace_gml_batch` with `dry_run=true`, then pass its `revision` as `expected_revision` when applying the same edits. To create an object, call `create_object`, then `set_object_sprite`, `create_object_event`, and `set_object_event_code` as needed.
 4. Call `validate_project` again, inspect the Git diff, and use `compile_project` with an installed Igor runtime to check compiler diagnostics. Play-test in GameMaker separately. Structural validation does **not** check GML syntax or gameplay.
 
 The server does not decide game mechanics or generate art. An MCP client can use these tools to implement those choices in a project.
@@ -63,8 +63,8 @@ The server does not decide game mechanics or generate art. An MCP client can use
 - Creation tools do not silently assign art, code, or room content. `create_room_from_layout` copies supported settings and layer structure but leaves instances and background sprites empty.
 - Sprite creation requires an explicit FPS. Imported sprites start with centered origins. PNG frames must share a size; sheet import is row-major; transparent trimming uses one shared crop. Resizing uses nearest-neighbor sampling.
 - Font creation requires a font family installed on the machine running GameMaker. New fonts include printable ASCII and a missing-glyph character. Font tools edit source settings and request bitmap regeneration; GameMaker generates the glyph atlas. After editing an existing font, regenerate it in the Font Editor if its cached texture has not updated. Character ranges use inclusive Unicode code points (for example, `[{"lower": 32, "upper": 126}]`).
-- `replace_gml` requires exactly one match. Batch edits validate all replacements before writing and attempt rollback if a later write fails.
-- `preview_resource_renames` shows the same file and directory plan used by `rename_resources`. Renaming replaces matching identifier text, including comments and string literals; inspect the preview. Dynamically constructed names need manual review.
+- `replace_gml` requires exactly one match. Batch edits validate all replacements before writing and attempt rollback if a later write fails. Pass the dry run's `revision` as `expected_revision` to reject an intervening edit, even when the old snippet still matches.
+- `preview_resource_renames` shows the same file and directory plan used by `rename_resources`. Pass its `revision` as `expected_revision` when applying the rename. Renaming replaces matching identifier text, including comments and string literals; inspect the preview. Dynamically constructed names need manual review.
 - `set_room_background` preserves display settings. Use `set_room_background_properties` to change stretch or colour explicitly. `place_instance` requires an instance layer; `place_sprite_element` requires an asset layer. Layers may be nested; deleting a layer requires it to be empty.
 - Room camera tools use view indexes 0–7. Enabling viewports and making an individual viewport visible are separate edits. Camera view coordinates describe the room area seen; viewport coordinates describe where it appears in the window. Inherited settings must be changed in the parent room.
 - Tool annotations describe read and write effects to MCP clients, and output schemas let clients consume structured results. Annotations do not restrict filesystem access.
@@ -101,7 +101,7 @@ GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settin
 
 ## Safety and compatibility
 
-The server writes directly to the files of the project supplied by the caller. Do not have GameMaker or another editor save the same project simultaneously: there is no project-wide lock. Large edits use best-effort rollback, not an operating-system transaction. Restrict which MCP clients and users can call this local server, and review imported image paths because image inputs can be read from outside the project. See [SECURITY.md](SECURITY.md).
+The server writes directly to the files of the project supplied by the caller. Writes check that each file still matches the bytes read for that operation and reject a detected conflict. Preview revisions let you also detect changes between a preview and its write. There is no project-wide lock, so an editor saving in the brief interval between the final check and file replacement can still race; avoid simultaneous saves during large edits. Multi-file rollback is best effort, not an operating-system transaction, and will not overwrite a file changed by another editor after this server wrote it. Restrict which MCP clients and users can call this local server, and review imported image paths because image inputs can be read from outside the project. See [SECURITY.md](SECURITY.md).
 
 Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not run projects or manage sound, tilesets, or tile layers. See the [release review](docs/release-review.md) for planned coverage and gates.
 

@@ -73,10 +73,13 @@ def get_resource(project_file: str, name: str) -> dict[str, Any]:
 
 @project_tool(annotations=REPLACE)
 def rename_resources(
-    project_file: str, renames: dict[str, str], dry_run: bool = False
+    project_file: str, renames: dict[str, str], dry_run: bool = False,
+    expected_revision: str | None = None,
 ) -> dict[str, Any]:
-    """Batch rename sprites and objects, updating project links and literal GML references."""
-    return GameMakerProject(project_file).rename_resources(renames, dry_run)
+    """Rename resources; pass preview's revision to reject intervening project edits."""
+    return GameMakerProject(project_file).rename_resources(
+        renames, dry_run, expected_revision
+    )
 
 
 @project_tool(annotations=READ_ONLY)
@@ -147,10 +150,13 @@ def replace_gml(project_file: str, relative_path: str, old: str, new: str) -> di
 
 @project_tool(annotations=REPLACE)
 def replace_gml_batch(
-    project_file: str, edits: list[dict[str, str]], dry_run: bool = False
+    project_file: str, edits: list[dict[str, str]], dry_run: bool = False,
+    expected_revision: str | None = None,
 ) -> dict[str, Any]:
-    """Validate exact GML replacements, optionally without writing files."""
-    return GameMakerProject(project_file).replace_gml_batch(edits, dry_run=dry_run)
+    """Validate exact GML edits; pass dry-run revision to reject intervening edits."""
+    return GameMakerProject(project_file).replace_gml_batch(
+        edits, dry_run=dry_run, expected_revision=expected_revision
+    )
 
 
 @project_tool(annotations=WRITE)

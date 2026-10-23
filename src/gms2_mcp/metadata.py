@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -12,6 +13,36 @@ from contextlib import contextmanager
 from itertools import islice
 from pathlib import Path
 from typing import Any
+
+
+class _ReadMetadata(dict):
+    """Parsed metadata with the exact bytes it was read from."""
+
+    def __init__(self, data: dict[str, Any], path: Path, original: bytes):
+        super().__init__(data)
+        self.path = path
+        self.original = original
+
+
+def _revision(files: dict[Path, bytes], root: Path) -> str:
+    """Fingerprint both paths and contents for a reviewable edit plan."""
+    digest = hashlib.sha256()
+    for path, content in sorted(files.items(), key=lambda item: item[0].as_posix()):
+        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+    return digest.hexdigest()
+
+
+def _check_unchanged(expected: dict[Path, bytes | None]) -> None:
+    for path, original in expected.items():
+        try:
+            current = path.read_bytes()
+        except FileNotFoundError:
+            current = None
+        if current != original:
+            raise ValueError(f"File changed since it was read: {path}")
 
 
 def _without_trailing_commas(source: str) -> str:
@@ -47,52 +78,64 @@ def _without_trailing_commas(source: str) -> str:
 def read_yy(path: Path) -> dict[str, Any]:
     """Load a .yy or .yyp file, which may contain trailing commas."""
     try:
-        data = json.loads(_without_trailing_commas(path.read_text(encoding="utf-8-sig")))
+        original = path.read_bytes()
+        data = json.loads(_without_trailing_commas(original.decode("utf-8-sig")))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Cannot read GameMaker metadata at {path}: {exc}") from exc
     if not isinstance(data, dict):
         # The file parsed, but its top-level value is invalid metadata.
         raise ValueError(f"Expected a JSON object at {path}")  # noqa: TRY004
-    return data
+    return _ReadMetadata(data, path, original)
 
 
-def _atomic_write(path: Path, content: bytes) -> None:
+def _atomic_write(path: Path, content: bytes, *, expected: bytes | None) -> None:
     descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "wb") as output:
             output.write(content)
+        _check_unchanged({path: expected})
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def _read_text_with_bom(path: Path) -> tuple[bytes, str]:
+def _read_text_with_bom(path: Path) -> tuple[bytes, str, bytes]:
     """Read GameMaker text while retaining its optional UTF-8 BOM."""
     raw = path.read_bytes()
     bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-    return bom, raw[len(bom):].decode("utf-8")
+    return bom, raw[len(bom):].decode("utf-8"), raw
 
 
 def _yy_bytes(data: dict[str, Any]) -> bytes:
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def _write_many(changes: dict[Path, bytes]) -> None:
+def _write_many(changes: dict[Path, bytes], expected: dict[Path, bytes | None]) -> None:
     """Apply related file edits and restore earlier files if a later write fails."""
-    originals = {path: path.read_bytes() if path.exists() else None for path in changes}
+    if changes.keys() != expected.keys():
+        raise ValueError("Every file edit needs an original snapshot")
+    _check_unchanged(expected)
     written: list[Path] = []
     try:
         for path, content in changes.items():
-            _atomic_write(path, content)
+            _atomic_write(path, content, expected=expected[path])
             written.append(path)
-    except OSError:
+    except (OSError, ValueError):
+        rollback_conflicts: list[Path] = []
         for path in reversed(written):
-            original = originals[path]
-            if original is None:
-                path.unlink(missing_ok=True)
-            else:
-                _atomic_write(path, original)
+            original = expected[path]
+            try:
+                _check_unchanged({path: changes[path]})
+                if original is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _atomic_write(path, original, expected=changes[path])
+            except (OSError, ValueError):
+                rollback_conflicts.append(path)
+        if rollback_conflicts:
+            names = ", ".join(str(path) for path in rollback_conflicts)
+            raise ValueError(f"Could not safely roll back files changed externally: {names}") from None
         raise
 
 
@@ -108,17 +151,20 @@ def _creating_directory(directory: Path) -> Iterator[None]:
 
 
 def _write_gml(path: Path, code: str) -> None:
-    bom = b""
-    if path.exists():
-        with path.open("rb") as current:
-            if current.read(3) == b"\xef\xbb\xbf":
-                bom = b"\xef\xbb\xbf"
-    _atomic_write(path, bom + code.encode("utf-8"))
+    original = path.read_bytes() if path.exists() else None
+    bom = b"\xef\xbb\xbf" if original and original.startswith(b"\xef\xbb\xbf") else b""
+    _atomic_write(path, bom + code.encode("utf-8"), expected=original)
 
 
 def _write_yy(path: Path, data: dict[str, Any]) -> None:
     """Replace one metadata file only after the new content is fully written."""
-    _atomic_write(path, _yy_bytes(data))
+    if isinstance(data, _ReadMetadata) and data.path == path:
+        expected = data.original
+    elif path.exists():
+        raise ValueError(f"Existing metadata needs its read snapshot: {path}")
+    else:
+        expected = None
+    _atomic_write(path, _yy_bytes(data), expected=expected)
 
 
 def _append_yy_array_source(
@@ -207,10 +253,10 @@ def _append_yy_arrays(
     path: Path, edits: list[tuple[str, dict[str, Any], int]],
 ) -> None:
     """Append one or more arrays with one read and one atomic write."""
-    bom, source = _read_text_with_bom(path)
+    bom, source, original = _read_text_with_bom(path)
     for key, item, occurrence in edits:
         source = _append_yy_array_source(source, path, key, item, occurrence)
-    _atomic_write(path, bom + source.encode("utf-8"))
+    _atomic_write(path, bom + source.encode("utf-8"), expected=original)
 
 
 def _append_yy_array(path: Path, key: str, item: dict[str, Any], occurrence: int = 0) -> None:

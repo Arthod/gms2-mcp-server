@@ -4,7 +4,7 @@ This document tracks the public alpha's limits and the work needed before a stab
 
 ## What the alpha covers
 
-The 73 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, fonts, Asset Browser groups, room layers, instances, placed sprite graphics, room dimensions, camera views, and viewports. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
+The 75 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, fonts, Asset Browser groups, room layers, instances, placed sprite graphics, room dimensions, camera views, and viewports. Resource deletion has a dependency preview and requires its revision at write time. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
 
 `validate_project` checks resource metadata, script and supported object-event source files, sprite PNG dimensions, room order, instance creation order, and links among supported object, sprite, and room resources. It cannot parse GML, evaluate game behavior, or validate every GameMaker resource. `compile_project` runs Igor and returns its compiler diagnostics; it requires a working local GameMaker installation and does not launch the game. The server has no project-wide lock. Multi-file rollback is best effort if a filesystem failure occurs.
 
@@ -22,7 +22,7 @@ The installed 2024.13.1.242 Igor does not list `Windows Compile` among its comma
 
 1. **Version matrix:** the 2024.13.1 fixture and structural edit check are committed. Open and compile it with a compatible IDE/runtime, add more fixture versions, and record the oldest and newest verified versions in the README.
 2. **Broader graph validation:** supported room, object, and sprite links now receive structured issue codes. Verify compile diagnostics against successful and failing GameMaker projects from supported runtime versions before treating validation as a release gate.
-3. **Safer concurrent edits:** add a project lock or optimistic file-hash precondition. Detect changes made by the IDE between preview and write. Document recovery when a Windows file lock or interrupted process prevents rollback.
+3. **Safer concurrent edits:** file writes now check their source snapshot, and GML, rename, and deletion previews have revision preconditions. There is no project-wide lock, so the brief interval between the final check and replacement can still race with an IDE save. Document recovery when a Windows file lock or interrupted process prevents rollback.
 4. **Complete sprite replacement recovery:** frame replacement stages new files before switching metadata, but old-frame cleanup and unusual multi-layer projects need more end-to-end testing. Validate imported PNG decoding and cap total decoded pixel work.
 5. **Package verification:** CI now installs the wheel and source distribution into separate clean environments on Windows and Linux, then checks the installed console entry point, MCP tool discovery, a successful call, and an error response. The local Windows run passed with already installed dependencies because isolated dependency downloads are unavailable here. CI execution and a GameMaker IDE test remain to be confirmed.
 
@@ -37,6 +37,6 @@ Add narrow read tools before writes. Keep operations general and preserve unrela
 | Sounds | Games need imported audio. | Create and inspect sound resources with explicit source paths. |
 | Remaining object events | Collision, alarms, keyboard, mouse, Other, Draw, and async subevents are supported. | Verify Gesture and Pre Create metadata before adding their write operations. |
 | Included files | Games often ship JSON data and other files. | List, add, and replace included files with explicit paths and size limits. |
-| Resource lifecycle | Renames cover sprites and objects, but removal can leave references. | Preview dependencies, then delete a resource only when the resulting project is valid. |
+| Resource lifecycle | Preview and guarded deletion cover unused resources. | Expand typed dependency analysis if text matching produces excessive false positives. |
 
 GameMaker format references: [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm), and [Asset Browser](https://manual.gamemaker.io/lts/en/Introduction/The_Asset_Browser.htm).

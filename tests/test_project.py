@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -106,6 +107,101 @@ def test_rename_rejects_edits_after_preview(tmp_path):
                                  expected_revision=preview["revision"])
     assert source.read_text(encoding="utf-8") == "speed = 8;\n"
     assert not (tmp_path / "objects/obj_fighter").exists()
+
+
+def test_delete_unreferenced_resource_after_preview(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object("obj_unused")
+    order_file = tmp_path / "demo.resource_order"
+    order_file.write_text('{"ResourceOrderSettings":['
+                          '{"name":"obj_unused","path":"objects/obj_unused/obj_unused.yy"},'
+                          '{"name":"obj_player","path":"objects/obj_player/obj_player.yy"}]}',
+                          encoding="utf-8")
+    preview = project.preview_resource_deletion("obj_unused")
+    assert preview["can_delete"] is True
+    assert preview["blockers"] == []
+    assert "objects/obj_unused/obj_unused.yy" in preview["files"]
+    result = project.delete_resource("obj_unused", preview["revision"])
+    assert result["files_deleted"] == len(preview["files"])
+    assert not (tmp_path / "objects/obj_unused").exists()
+    assert project.list_resources() == [{"name": "obj_player", "type": "GMObject",
+                                         "path": "objects/obj_player/obj_player.yy"}]
+    assert read_yy(order_file)["ResourceOrderSettings"] == [
+        {"name": "obj_player", "path": "objects/obj_player/obj_player.yy"}]
+
+
+def test_delete_resource_reports_external_references(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object("obj_unused")
+    source = tmp_path / "objects/obj_player/Create_0.gml"
+    source.write_text("instance_create_layer(0, 0, \"Instances\", obj_unused);\n",
+                      encoding="utf-8")
+    preview = project.preview_resource_deletion("obj_unused")
+    assert preview["can_delete"] is False
+    assert preview["blockers"][0]["path"] == "objects/obj_player/Create_0.gml"
+    with pytest.raises(ValueError, match="still has"):
+        project.delete_resource("obj_unused", preview["revision"])
+    assert (tmp_path / "objects/obj_unused/obj_unused.yy").is_file()
+
+
+def test_delete_resource_rejects_changed_preview(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object("obj_unused")
+    preview = project.preview_resource_deletion("obj_unused")
+    source = tmp_path / "objects/obj_player/Create_0.gml"
+    source.write_text("speed = 5;\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="since the deletion preview"):
+        project.delete_resource("obj_unused", preview["revision"])
+    assert (tmp_path / "objects/obj_unused/obj_unused.yy").is_file()
+
+
+def test_delete_resource_restores_directory_if_project_write_fails(tmp_path, monkeypatch):
+    import gms2_mcp.project as project_module
+
+    project_file = make_project(tmp_path)
+    project = GameMakerProject(project_file)
+    project.create_object("obj_unused")
+    preview = project.preview_resource_deletion("obj_unused")
+    original = project_file.read_bytes()
+
+    def fail_write(*_args):
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(project_module, "_write_many", fail_write)
+    with pytest.raises(OSError, match="simulated"):
+        project.delete_resource("obj_unused", preview["revision"])
+    assert project_file.read_bytes() == original
+    assert (tmp_path / "objects/obj_unused/obj_unused.yy").is_file()
+    assert not list((tmp_path / "objects").glob(".obj_unused.delete-*"))
+
+
+def test_delete_resource_rolls_back_new_validation_issues(tmp_path, monkeypatch):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object("obj_unused")
+    preview = project.preview_resource_deletion("obj_unused")
+    checks = iter([[], [{"code": "new_issue", "resource": "another_asset"}]])
+    monkeypatch.setattr(project, "validate_project", lambda: {"issues": next(checks)})
+    with pytest.raises(ValueError, match="validation issues"):
+        project.delete_resource("obj_unused", preview["revision"])
+    assert (tmp_path / "objects/obj_unused/obj_unused.yy").is_file()
+    assert project.get_resource("obj_unused")["path"] == "objects/obj_unused/obj_unused.yy"
+
+
+def test_delete_room_updates_order_but_keeps_final_room(tmp_path):
+    from shutil import copytree
+
+    fixture = Path(__file__).parent / "fixtures/gamemaker_2024_13"
+    copytree(fixture, tmp_path / "fixture", dirs_exist_ok=True)
+    project_file = tmp_path / "fixture/mcp_fixture.yyp"
+    project = GameMakerProject(project_file)
+    final_room = project.preview_resource_deletion("rm_fixture")
+    assert final_room["can_delete"] is False
+    project.create_room_from_layout("rm_spare", "rm_fixture")
+    preview = project.preview_resource_deletion("rm_spare")
+    assert preview["can_delete"] is True
+    project.delete_resource("rm_spare", preview["revision"])
+    assert [node["roomId"]["name"] for node in read_yy(project_file)["RoomOrderNodes"]] == [
+        "rm_fixture"]
 
 
 def test_asset_group_primitives_keep_sprite_images_in_place(tmp_path):

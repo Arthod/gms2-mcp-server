@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,15 @@ from .sprites import (
     png_size,
     sprite_metadata,
 )
+
+
+@dataclass
+class _DeletionPlan:
+    directory: Path
+    changes: dict[Path, bytes]
+    originals: dict[Path, bytes]
+    scanned: dict[Path, bytes]
+    preview: dict[str, Any]
 
 def _resource_name(name: str) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -589,6 +599,139 @@ class GameMakerProject:
                 new_dir.rename(old_dir)
             raise
         return {**result, "dry_run": False}
+
+    def _plan_resource_deletion(self, name: str) -> _DeletionPlan:
+        """Stage project-list edits and find conservative text references."""
+        _resource_name(name)
+        reference = self._resource_reference(name)
+        if reference is None:
+            raise ValueError(f"Resource not found: {name}")
+        metadata_path = self._inside_project(reference["path"])
+        directory = metadata_path.parent
+        if (directory.name != name or metadata_path.stem != name
+                or directory.parent.parent != self.root or not metadata_path.is_file()):
+            raise ValueError(f"Unexpected resource layout: {reference['path']}")
+        kind = read_yy(metadata_path).get("resourceType", "unknown")
+        resource_path = reference["path"].replace("\\", "/")
+
+        project = read_yy(self.file)
+        resources = project.get("resources")
+        if not isinstance(resources, list):
+            raise ValueError("Project resources must be an array")
+        project["resources"] = [entry for entry in resources
+                                if entry.get("id", entry).get("name") != name]
+        if len(project["resources"]) != len(resources) - 1:
+            raise ValueError(f"Expected one project entry for {name}")
+        if kind == "GMRoom":
+            project["RoomOrderNodes"] = [node for node in project.get("RoomOrderNodes", [])
+                                         if node.get("roomId", {}).get("path") != resource_path]
+
+        changes = {self.file: _yy_bytes(project)}
+        originals = {self.file: project.original}
+        order_file = self.file.with_suffix(".resource_order")
+        if order_file.is_file():
+            order = read_yy(order_file)
+            entries = order.get("ResourceOrderSettings", [])
+            if not isinstance(entries, list):
+                raise ValueError("ResourceOrderSettings must be an array")
+            order["ResourceOrderSettings"] = [entry for entry in entries
+                                               if entry.get("path") != resource_path]
+            if len(order["ResourceOrderSettings"]) != len(entries):
+                changes[order_file] = _yy_bytes(order)
+                originals[order_file] = order.original
+
+        scanned: dict[Path, bytes] = {}
+        text_suffixes = {".yy", ".yyp", ".gml", ".resource_order", ".json",
+                         ".txt", ".csv", ".xml", ".fsh", ".vsh"}
+        for folder, subdirs, filenames in os.walk(self.root):
+            subdirs[:] = sorted(subdir for subdir in subdirs
+                                if subdir not in {".git", ".venv", "node_modules", "output"})
+            for filename in sorted(filenames):
+                path = Path(folder) / filename
+                if path.suffix.lower() in text_suffixes and not path.is_relative_to(directory):
+                    if path.is_symlink() or not path.resolve().is_relative_to(self.root):
+                        raise ValueError(f"Cannot inspect linked project text file: {path}")
+                    scanned[path] = path.read_bytes()
+        if self.file not in scanned:
+            raise ValueError("Project file was not included in dependency scan")
+        if order_file.is_file() and order_file not in scanned:
+            raise ValueError("Resource order file was not included in dependency scan")
+
+        owned_files = []
+        for path in sorted(directory.rglob("*")):
+            if path.is_symlink():
+                raise ValueError(f"Cannot delete a resource containing a symlink: {path}")
+            if path.is_file():
+                scanned[path] = path.read_bytes()
+                owned_files.append(path.relative_to(self.root).as_posix())
+
+        identifier = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+        blockers = []
+        for path, original in scanned.items():
+            if path.is_relative_to(directory):
+                continue
+            content = changes.get(path, original)
+            try:
+                source = content.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                blockers.append({"path": path.relative_to(self.root).as_posix(),
+                                 "line": 0, "text": "Cannot inspect non-UTF-8 text"})
+                continue
+            for line_number, line in enumerate(source.splitlines(), 1):
+                if identifier.search(line) or resource_path in line:
+                    blockers.append({"path": path.relative_to(self.root).as_posix(),
+                                     "line": line_number, "text": line.strip()[:240]})
+        if kind == "GMRoom" and not project.get("RoomOrderNodes"):
+            blockers.append({"path": self.file.name, "line": 0,
+                             "text": "Cannot delete the project's final room"})
+
+        preview = {"name": name, "type": kind, "path": resource_path,
+                   "files": owned_files, "project_files": [
+                       path.relative_to(self.root).as_posix() for path in changes],
+                   "blockers": blockers, "can_delete": not blockers,
+                   "revision": _revision(scanned, self.root)}
+        return _DeletionPlan(directory, changes, originals, scanned, preview)
+
+    def preview_resource_deletion(self, name: str) -> dict[str, Any]:
+        """List the asset files and references that would prevent deletion."""
+        return self._plan_resource_deletion(name).preview
+
+    def delete_resource(self, name: str, expected_revision: str) -> dict[str, Any]:
+        """Remove an unreferenced asset only if its reviewed snapshot still matches."""
+        plan = self._plan_resource_deletion(name)
+        if expected_revision != plan.preview["revision"]:
+            raise ValueError("Project changed since the deletion preview; preview it again")
+        if plan.preview["blockers"]:
+            raise ValueError(f"Resource still has {len(plan.preview['blockers'])} references: {name}")
+        _check_unchanged(plan.scanned)
+        before = {tuple(sorted(issue.items())) for issue in self.validate_project()["issues"]}
+        staging = Path(tempfile.mkdtemp(prefix=f".{name}.delete-", dir=plan.directory.parent))
+        moved = staging / name
+        try:
+            plan.directory.rename(moved)
+            try:
+                _write_many(plan.changes, plan.originals)
+                after = {tuple(sorted(issue.items()))
+                         for issue in self.validate_project()["issues"]}
+                if after - before:
+                    raise ValueError(f"Deleting {name} would introduce project validation issues")
+            except Exception:
+                if all(path.read_bytes() == content for path, content in plan.changes.items()):
+                    _write_many(plan.originals, plan.changes)
+                raise
+        except Exception:
+            if moved.exists():
+                moved.rename(plan.directory)
+            staging.rmdir()
+            raise
+        try:
+            shutil.rmtree(staging)
+        except OSError as exc:
+            raise ValueError(
+                f"Resource was removed from the project, but staged files remain at {staging}"
+            ) from exc
+        return {"name": name, "path": plan.preview["path"],
+                "files_deleted": len(plan.preview["files"])}
 
     def list_asset_groups(self) -> list[dict[str, str]]:
         """List Asset Browser groups by their exact GameMaker folder paths."""

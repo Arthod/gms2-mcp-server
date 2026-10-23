@@ -95,6 +95,18 @@ def preview_resource_renames(project_file: str, renames: dict[str, str]) -> dict
 
 
 @project_tool(annotations=READ_ONLY)
+def preview_resource_deletion(project_file: str, name: str) -> dict[str, Any]:
+    """List asset files and every detected reference that blocks deleting a resource."""
+    return GameMakerProject(project_file).preview_resource_deletion(name)
+
+
+@project_tool(annotations=REPLACE)
+def delete_resource(project_file: str, name: str, expected_revision: str) -> dict[str, Any]:
+    """Delete an unreferenced resource using the revision from its preview."""
+    return GameMakerProject(project_file).delete_resource(name, expected_revision)
+
+
+@project_tool(annotations=READ_ONLY)
 def list_asset_groups(project_file: str) -> list[dict[str, str]]:
     """List Asset Browser groups with their exact folder paths."""
     return GameMakerProject(project_file).list_asset_groups()

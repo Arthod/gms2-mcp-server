@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validated full sprite PNG data and duplicate room layer, instance, and placed-sprite names; rejected uneven sprite-sheet grids and oversized resized output.
+- Simplified tile-region reads and guarded writes to avoid throwaway grids and repeated room decoding; shared room-layer creation checks and removed a fixed tool count from the release smoke test.
 - Fixed room-order validation and lifecycle edits for nested room groups; clarified that Igor permission failures do not verify GML.
 - Standardized metadata updates across font settings, room camera views, and placed instance and sprite transforms with small shared write helpers.
 - Consolidated duplicate room viewport validation and refreshed release and security documentation to match the current tool set.

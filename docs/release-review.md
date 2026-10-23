@@ -24,7 +24,7 @@ The installed 2024.13.1.242 Igor does not list `Windows Compile` among its comma
 2. **Broader graph validation:** supported room, object, and sprite links now receive structured issue codes. Verify compile diagnostics against successful and failing GameMaker projects from supported runtime versions before treating validation as a release gate.
 3. **Safer concurrent edits:** add a project lock or optimistic file-hash precondition. Detect changes made by the IDE between preview and write. Document recovery when a Windows file lock or interrupted process prevents rollback.
 4. **Complete sprite replacement recovery:** frame replacement stages new files before switching metadata, but old-frame cleanup and unusual multi-layer projects need more end-to-end testing. Validate imported PNG decoding and cap total decoded pixel work.
-5. **Package verification:** test wheel and source distribution installation in clean environments and confirm stdio tool discovery and error behavior on Windows and Linux. CI covers the automated part; a GameMaker IDE test still requires a local runtime.
+5. **Package verification:** CI now installs the wheel and source distribution into separate clean environments on Windows and Linux, then checks the installed console entry point, MCP tool discovery, a successful call, and an error response. The local Windows run passed with already installed dependencies because isolated dependency downloads are unavailable here. CI execution and a GameMaker IDE test remain to be confirmed.
 
 ## Candidate tool families
 

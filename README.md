@@ -113,9 +113,10 @@ The server package is in `src/gms2_mcp/`: `server.py` exposes MCP tools, `projec
 
 ```sh
 python -m pip install -e ".[dev]"
-ruff check src tests
+ruff check src tests scripts
 python -m pytest -q
 python -m build
+python scripts/verify_release.py dist
 ```
 
 Contributions are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md). Changes are recorded in [CHANGELOG.md](CHANGELOG.md).

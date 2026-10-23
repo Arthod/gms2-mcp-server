@@ -157,6 +157,91 @@ def set_start_room(project_file: str, room_name: str) -> dict:
     return GameMakerProject(project_file).set_start_room(room_name)
 
 
+@server.tool(annotations=READ_ONLY)
+def get_room_camera_settings(project_file: str, room_name: str) -> dict:
+    """Inspect a room's dimensions, viewport settings, and camera views."""
+    return GameMakerProject(project_file).get_room_camera_settings(room_name)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_size(project_file: str, room_name: str, width: int, height: int) -> dict:
+    """Set room dimensions without resizing camera views or viewports."""
+    return GameMakerProject(project_file).set_room_size(room_name, width, height)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_viewports_enabled(project_file: str, room_name: str, enabled: bool) -> dict:
+    """Enable or disable the room's viewport system."""
+    return GameMakerProject(project_file).set_room_viewports_enabled(room_name, enabled)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_viewport_background_clear(project_file: str, room_name: str, clear: bool) -> dict:
+    """Set whether viewports clear transparent areas before drawing."""
+    return GameMakerProject(project_file).set_room_viewport_background_clear(room_name, clear)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_display_buffer_clear(project_file: str, room_name: str, clear: bool) -> dict:
+    """Set whether empty window areas are cleared each frame."""
+    return GameMakerProject(project_file).set_room_display_buffer_clear(room_name, clear)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_viewport_visibility(
+    project_file: str, room_name: str, view_index: int, visible: bool,
+) -> dict:
+    """Set visibility for one of a room's eight viewports."""
+    return GameMakerProject(project_file).set_room_viewport_visibility(
+        room_name, view_index, visible
+    )
+
+
+@server.tool(annotations=REPLACE)
+def set_room_camera_view(
+    project_file: str, room_name: str, view_index: int,
+    x: int, y: int, width: int, height: int,
+) -> dict:
+    """Set the room rectangle seen by one camera view."""
+    return GameMakerProject(project_file).set_room_camera_view(
+        room_name, view_index, x, y, width, height
+    )
+
+
+@server.tool(annotations=REPLACE)
+def set_room_viewport_rect(
+    project_file: str, room_name: str, view_index: int,
+    x: int, y: int, width: int, height: int,
+) -> dict:
+    """Set where one camera view is displayed in the window."""
+    return GameMakerProject(project_file).set_room_viewport_rect(
+        room_name, view_index, x, y, width, height
+    )
+
+
+@server.tool(annotations=REPLACE)
+def set_room_camera_follow_target(
+    project_file: str, room_name: str, view_index: int, object_name: str | None,
+) -> dict:
+    """Choose or clear the object followed by a camera view."""
+    return GameMakerProject(project_file).set_room_camera_follow_target(
+        room_name, view_index, object_name
+    )
+
+
+@server.tool(annotations=REPLACE)
+def set_room_camera_follow_settings(
+    project_file: str, room_name: str, view_index: int,
+    horizontal_border: int | None = None, vertical_border: int | None = None,
+    horizontal_speed: float | None = None, vertical_speed: float | None = None,
+) -> dict:
+    """Change supplied follow borders or speeds for one camera view."""
+    return GameMakerProject(project_file).set_room_camera_follow_settings(
+        room_name, view_index, horizontal_border, vertical_border,
+        horizontal_speed, vertical_speed,
+    )
+
+
 @server.tool(annotations=REPLACE)
 def set_room_background(
     project_file: str, room_name: str, layer_name: str, sprite_name: str,

@@ -50,6 +50,25 @@ def _finite_number(value: int | float, label: str) -> int | float:
     return value
 
 
+def _room_view(room: dict, index: int) -> dict:
+    if type(index) is not int or not 0 <= index < 8:
+        raise ValueError("View index must be an integer from 0 to 7")
+    views = room.get("views", [])
+    if index >= len(views) or not isinstance(views[index], dict):
+        raise ValueError(f"Room view not found: {index}")
+    view = views[index]
+    if view.get("inherit"):
+        raise ValueError(f"Room view inherits its settings: {index}")
+    return view
+
+
+def _room_rectangle(x: int, y: int, width: int, height: int) -> None:
+    if any(type(value) is not int for value in (x, y, width, height)):
+        raise ValueError("Rectangle coordinates and dimensions must be integers")
+    if width <= 0 or height <= 0:
+        raise ValueError("Rectangle width and height must be positive")
+
+
 def _room_layers(layers: list[dict], parent: str | None = None) -> Iterator[tuple[list[dict], dict, str | None]]:
     for layer in layers:
         yield layers, layer, parent
@@ -1133,6 +1152,143 @@ class GameMakerProject:
         project["RoomOrderNodes"] = [selected, *remaining]
         _write_yy(self.file, project)
         return {"room": room_name}
+
+    def get_room_camera_settings(self, room_name: str) -> dict[str, Any]:
+        """Inspect room dimensions, viewport flags, and the eight camera views."""
+        _, room = self._room(room_name)
+        settings = room.get("roomSettings", {})
+        return {
+            "room": room_name, "width": settings.get("Width"),
+            "height": settings.get("Height"),
+            "inheritRoomSettings": settings.get("inheritRoomSettings", False),
+            "viewSettings": room.get("viewSettings", {}),
+            "views": room.get("views", []),
+        }
+
+    def set_room_size(self, room_name: str, width: int, height: int) -> dict[str, Any]:
+        """Set room dimensions without changing cameras or viewport sizes."""
+        _room_rectangle(0, 0, width, height)
+        path, room = self._room(room_name)
+        settings = room.get("roomSettings")
+        if not isinstance(settings, dict) or settings.get("inheritRoomSettings"):
+            raise ValueError("Room settings are missing or inherited")
+        settings["Width"], settings["Height"] = width, height
+        _write_yy(path, room)
+        return {"room": room_name, "width": width, "height": height}
+
+    def set_room_viewports_enabled(self, room_name: str, enabled: bool) -> dict[str, Any]:
+        """Enable or disable the room's viewport system."""
+        if type(enabled) is not bool:
+            raise ValueError("Enabled must be a boolean")
+        path, room = self._room(room_name)
+        settings = room.get("viewSettings")
+        if not isinstance(settings, dict) or settings.get("inheritViewSettings"):
+            raise ValueError("View settings are missing or inherited")
+        settings["enableViews"] = enabled
+        _write_yy(path, room)
+        return {"room": room_name, "enabled": enabled}
+
+    def set_room_viewport_background_clear(
+        self, room_name: str, clear: bool,
+    ) -> dict[str, Any]:
+        """Set whether viewports clear transparent areas before drawing."""
+        if type(clear) is not bool:
+            raise ValueError("Clear must be a boolean")
+        path, room = self._room(room_name)
+        settings = room.get("viewSettings")
+        if not isinstance(settings, dict) or settings.get("inheritViewSettings"):
+            raise ValueError("View settings are missing or inherited")
+        settings["clearViewBackground"] = clear
+        _write_yy(path, room)
+        return {"room": room_name, "clear": clear}
+
+    def set_room_display_buffer_clear(self, room_name: str, clear: bool) -> dict[str, Any]:
+        """Set whether empty window areas are cleared each frame."""
+        if type(clear) is not bool:
+            raise ValueError("Clear must be a boolean")
+        path, room = self._room(room_name)
+        settings = room.get("viewSettings")
+        if not isinstance(settings, dict) or settings.get("inheritViewSettings"):
+            raise ValueError("View settings are missing or inherited")
+        settings["clearDisplayBuffer"] = clear
+        _write_yy(path, room)
+        return {"room": room_name, "clear": clear}
+
+    def set_room_viewport_visibility(
+        self, room_name: str, view_index: int, visible: bool,
+    ) -> dict[str, Any]:
+        """Set one room viewport's visibility."""
+        if type(visible) is not bool:
+            raise ValueError("Visible must be a boolean")
+        path, room = self._room(room_name)
+        view = _room_view(room, view_index)
+        view["visible"] = visible
+        _write_yy(path, room)
+        return {"room": room_name, "view_index": view_index, "visible": visible}
+
+    def set_room_camera_view(
+        self, room_name: str, view_index: int,
+        x: int, y: int, width: int, height: int,
+    ) -> dict[str, Any]:
+        """Set the room rectangle seen by one camera view."""
+        _room_rectangle(x, y, width, height)
+        path, room = self._room(room_name)
+        view = _room_view(room, view_index)
+        view.update({"xview": x, "yview": y, "wview": width, "hview": height})
+        _write_yy(path, room)
+        return {"room": room_name, "view_index": view_index,
+                "x": x, "y": y, "width": width, "height": height}
+
+    def set_room_viewport_rect(
+        self, room_name: str, view_index: int,
+        x: int, y: int, width: int, height: int,
+    ) -> dict[str, Any]:
+        """Set where one camera view is displayed in the window."""
+        _room_rectangle(x, y, width, height)
+        path, room = self._room(room_name)
+        view = _room_view(room, view_index)
+        view.update({"xport": x, "yport": y, "wport": width, "hport": height})
+        _write_yy(path, room)
+        return {"room": room_name, "view_index": view_index,
+                "x": x, "y": y, "width": width, "height": height}
+
+    def set_room_camera_follow_target(
+        self, room_name: str, view_index: int, object_name: str | None,
+    ) -> dict[str, Any]:
+        """Choose or clear the object followed by one camera view."""
+        if object_name == "":
+            raise ValueError("Object name must be nonempty or null to clear")
+        obj = self._typed_resource(object_name, "GMObject") if object_name else None
+        path, room = self._room(room_name)
+        view = _room_view(room, view_index)
+        view["objectId"] = {"name": object_name, "path": obj["path"]} if obj else None
+        _write_yy(path, room)
+        return {"room": room_name, "view_index": view_index, "object": object_name}
+
+    def set_room_camera_follow_settings(
+        self, room_name: str, view_index: int,
+        horizontal_border: int | None = None, vertical_border: int | None = None,
+        horizontal_speed: float | None = None, vertical_speed: float | None = None,
+    ) -> dict[str, Any]:
+        """Change only the supplied follow borders or speeds of one camera view."""
+        fields = {
+            "hborder": horizontal_border, "vborder": vertical_border,
+            "hspeed": horizontal_speed, "vspeed": vertical_speed,
+        }
+        changes = {key: value for key, value in fields.items() if value is not None}
+        if not changes:
+            raise ValueError("Specify at least one follow setting")
+        for key in ("hborder", "vborder"):
+            if key in changes and (type(changes[key]) is not int or changes[key] < 0):
+                raise ValueError(f"{key} must be a nonnegative integer")
+        for key in ("hspeed", "vspeed"):
+            if key in changes and (speed := _finite_number(changes[key], key)) != -1 and speed < 0:
+                raise ValueError(f"{key} must be -1 or nonnegative")
+        path, room = self._room(room_name)
+        view = _room_view(room, view_index)
+        view.update(changes)
+        _write_yy(path, room)
+        return {"room": room_name, "view_index": view_index, **changes}
 
     def list_instances(self, room_name: str) -> list[dict[str, Any]]:
         """List instances on all instance layers of a room."""

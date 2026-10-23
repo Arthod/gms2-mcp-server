@@ -853,6 +853,92 @@ def test_room_sprite_asset_layers(tmp_path):
     assert read_yy(room_file)["layers"] == []
 
 
+def test_room_camera_and_viewport_settings(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    room_dir.mkdir(parents=True)
+    room_file = room_dir / "Room1.yy"
+    view = {
+        "inherit": False, "visible": False,
+        "xview": 0, "yview": 0, "wview": 800, "hview": 600,
+        "xport": 0, "yport": 0, "wport": 800, "hport": 600,
+        "hborder": 32, "vborder": 32, "hspeed": -1,
+        "vspeed": -1, "objectId": None,
+    }
+    room_file.write_text(json.dumps({
+        "resourceType": "GMRoom",
+        "roomSettings": {"Width": 800, "Height": 600,
+                         "inheritRoomSettings": False, "persistent": False},
+        "viewSettings": {"enableViews": False, "clearDisplayBuffer": True,
+                         "clearViewBackground": False, "inheritViewSettings": False},
+        "views": [view.copy() for _ in range(8)],
+    }), encoding="utf-8")
+    data = read_yy(project_file)
+    data["resources"].append({"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}})
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    project = GameMakerProject(project_file)
+
+    project.set_room_size("Room1", 1280, 720)
+    project.set_room_viewports_enabled("Room1", True)
+    project.set_room_viewport_background_clear("Room1", True)
+    project.set_room_display_buffer_clear("Room1", False)
+    project.set_room_viewport_visibility("Room1", 0, True)
+    project.set_room_camera_view("Room1", 0, 40, 50, 640, 360)
+    project.set_room_viewport_rect("Room1", 0, 0, 0, 1280, 720)
+    project.set_room_camera_follow_target("Room1", 0, "obj_player")
+    project.set_room_camera_follow_settings(
+        "Room1", 0, horizontal_border=48, vertical_border=56,
+        horizontal_speed=5, vertical_speed=-1,
+    )
+    settings = project.get_room_camera_settings("Room1")
+    assert (settings["width"], settings["height"]) == (1280, 720)
+    assert settings["viewSettings"] == {
+        "enableViews": True, "clearDisplayBuffer": False,
+        "clearViewBackground": True, "inheritViewSettings": False,
+    }
+    assert settings["views"][0] == {
+        "inherit": False, "visible": True,
+        "xview": 40, "yview": 50, "wview": 640, "hview": 360,
+        "xport": 0, "yport": 0, "wport": 1280, "hport": 720,
+        "hborder": 48, "vborder": 56, "hspeed": 5,
+        "vspeed": -1, "objectId": {
+            "name": "obj_player", "path": "objects/obj_player/obj_player.yy",
+        },
+    }
+    assert settings["views"][1] == view
+    project.set_room_camera_follow_target("Room1", 0, None)
+    assert project.get_room_camera_settings("Room1")["views"][0]["objectId"] is None
+
+    original = room_file.read_bytes()
+    with pytest.raises(ValueError, match="positive"):
+        project.set_room_size("Room1", 0, 720)
+    with pytest.raises(ValueError, match="integers"):
+        project.set_room_camera_view("Room1", 0, 0.5, 0, 640, 360)
+    with pytest.raises(ValueError, match="0 to 7"):
+        project.set_room_viewport_visibility("Room1", 8, True)
+    with pytest.raises(ValueError, match="boolean"):
+        project.set_room_viewports_enabled("Room1", 1)
+    with pytest.raises(ValueError, match="at least one"):
+        project.set_room_camera_follow_settings("Room1", 0)
+    with pytest.raises(ValueError, match="-1 or nonnegative"):
+        project.set_room_camera_follow_settings("Room1", 0, horizontal_speed=-0.5)
+    with pytest.raises(ValueError, match="nonempty"):
+        project.set_room_camera_follow_target("Room1", 0, "")
+    assert room_file.read_bytes() == original
+
+    inherited = read_yy(room_file)
+    inherited["views"][0]["inherit"] = True
+    inherited["viewSettings"]["inheritViewSettings"] = True
+    inherited["roomSettings"]["inheritRoomSettings"] = True
+    room_file.write_text(json.dumps(inherited), encoding="utf-8")
+    with pytest.raises(ValueError, match="inherited"):
+        project.set_room_size("Room1", 1280, 720)
+    with pytest.raises(ValueError, match="inherited"):
+        project.set_room_viewports_enabled("Room1", True)
+    with pytest.raises(ValueError, match="inherits"):
+        project.set_room_camera_view("Room1", 0, 0, 0, 640, 360)
+
+
 def test_array_appends_stage_all_edits_before_writing(tmp_path):
     path = tmp_path / "demo.yyp"
     path.write_bytes(b'\xef\xbb\xbf{"resources":[],"RoomOrderNodes":[]}')

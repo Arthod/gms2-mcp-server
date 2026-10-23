@@ -4,7 +4,7 @@ This document tracks the public alpha's limits and the work needed before a stab
 
 ## What the alpha covers
 
-The 55 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, Asset Browser groups, room layers, room instances, and placed sprite graphics. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
+The 65 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, Asset Browser groups, room layers, instances, placed sprite graphics, room dimensions, camera views, and viewports. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
 
 `validate_project` checks resource metadata, script and supported object-event source files, and sprite PNG dimensions. It cannot parse GML, evaluate game behavior, or validate every GameMaker resource. `compile_project` runs Igor and returns its compiler diagnostics; it requires a working local GameMaker installation and does not launch the game. The server has no project-wide lock. Multi-file rollback is best effort if a filesystem failure occurs.
 

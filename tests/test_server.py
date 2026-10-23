@@ -21,7 +21,7 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 55
+            assert len(discovered) == 65
             assert discovered["list_object_events"].annotations.read_only_hint is True
             assert discovered["compile_project"].annotations.read_only_hint is False
             assert discovered["list_resources"].annotations.read_only_hint is True
@@ -41,6 +41,10 @@ def test_list_resources_over_mcp(tmp_path):
             assert discovered["list_sprite_elements"].annotations.read_only_hint is True
             assert discovered["place_sprite_element"].annotations.destructive_hint is False
             assert discovered["remove_sprite_element"].annotations.destructive_hint is True
+            assert discovered["get_room_camera_settings"].annotations.read_only_hint is True
+            assert discovered["set_room_size"].annotations.destructive_hint is True
+            assert discovered["set_room_camera_view"].annotations.destructive_hint is True
+            assert discovered["set_room_viewport_rect"].annotations.destructive_hint is True
             assert "parent_layer" in discovered["create_room_layer"].input_schema["properties"]
             assert discovered["set_sprite_playback_speed"].annotations.destructive_hint is True
             assert discovered["create_object_event"].annotations.destructive_hint is False

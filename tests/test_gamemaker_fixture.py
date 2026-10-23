@@ -27,6 +27,7 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     frame = tmp_path / "frame.png"
     Image.new("RGBA", (16, 16), (220, 80, 60, 255)).save(frame)
     project.create_sprite("spr_marker", [str(frame)], 1)
+    assert project.replace_sprite_frames("spr_marker", [str(frame)])["cleanup_pending"] == []
     project.create_object("obj_marker")
     project.set_object_sprite("obj_marker", "spr_marker")
     project.create_object_event("obj_marker", "Create")

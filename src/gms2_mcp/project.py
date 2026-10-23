@@ -35,6 +35,7 @@ from .metadata import (
     read_yy,
 )
 from .sprites import (
+    _cleanup_sprite_frames,
     _scaled_sprite_geometry,
     _sprite_import_dimensions,
     _sprite_inputs,
@@ -1072,6 +1073,7 @@ class GameMakerProject:
             raise ValueError("Specify sprite playback speed in FPS")
         directory = self._new_resource_directory(name, "sprites")
         sources, width, height = _sprite_inputs(image_paths, fps)
+        source_size = (width, height)
         width, height, target_size, crop_bounds = _sprite_import_dimensions(
             sources, width, height, trim_transparent, target_width, target_height
         )
@@ -1081,7 +1083,7 @@ class GameMakerProject:
         relative_path = f"sprites/{name}/{name}.yy"
         with _creating_directory(directory):
             _write_sprite_frames(
-                directory, sources, frame_ids, layer_id, target_size, crop_bounds
+                directory, sources, frame_ids, layer_id, source_size, target_size, crop_bounds
             )
             _write_yy(directory / f"{name}.yy", metadata)
             _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
@@ -1200,6 +1202,7 @@ class GameMakerProject:
         """Replace PNG frames while preserving the sprite's other settings."""
         sprite, old = self._typed_resource_data(name, "GMSprite")
         sources, width, height = _sprite_inputs(image_paths, None)
+        source_size = (width, height)
         width, height, target_size, crop_bounds = _sprite_import_dimensions(
             sources, width, height, trim_transparent, target_width, target_height
         )
@@ -1208,9 +1211,14 @@ class GameMakerProject:
         old_layers = [layer["name"] for layer in old.get("layers", [])]
         if len(old_layers) != 1:
             raise ValueError("Frame replacement requires exactly one image layer")
-        if any(not re.fullmatch(r"[0-9a-fA-F-]{36}", value)
+        if not old_frames or any(not re.fullmatch(r"[0-9a-fA-F-]{36}", value)
                for value in old_frames + old_layers):
             raise ValueError("Sprite contains an invalid frame or layer identifier")
+        old_images = {}
+        for frame_id in old_frames:
+            for image in (path.parent / f"{frame_id}.png",
+                          path.parent / "layers" / frame_id / f"{old_layers[0]}.png"):
+                old_images[image] = image.read_bytes()
         tracks = [track for track in old["sequence"]["tracks"]
                   if track.get("resourceType") == "GMSpriteFramesTrack"]
         if len(tracks) != 1:
@@ -1235,25 +1243,22 @@ class GameMakerProject:
 
         try:
             _write_sprite_frames(
-                path.parent, sources, frame_ids, layer_id, target_size, crop_bounds
+                path.parent, sources, frame_ids, layer_id, source_size, target_size, crop_bounds
             )
             _write_yy(path, old)
-        except (OSError, ValueError):
-            for frame_id in frame_ids:
-                (path.parent / f"{frame_id}.png").unlink(missing_ok=True)
-                shutil.rmtree(path.parent / "layers" / frame_id, ignore_errors=True)
+        except Exception as exc:
+            pending = _cleanup_sprite_frames(path.parent, frame_ids, [layer_id])
+            if pending:
+                raise ValueError(
+                    f"Sprite replacement failed; staged files need cleanup: {pending}"
+                ) from exc
             raise
 
-        for frame_id in old_frames:
-            (path.parent / f"{frame_id}.png").unlink(missing_ok=True)
-            layer_path = path.parent / "layers" / frame_id
-            for old_layer_id in old_layers:
-                (layer_path / f"{old_layer_id}.png").unlink(missing_ok=True)
-            if layer_path.is_dir() and not any(layer_path.iterdir()):
-                layer_path.rmdir()
+        pending = _cleanup_sprite_frames(path.parent, old_frames, old_layers, old_images)
         return {"name": name, "path": sprite["path"], "width": width,
                 "height": height, "frames": len(frame_ids),
-                "origin": "custom" if old["origin"] == 9 else "preserved"}
+                "origin": "custom" if old["origin"] == 9 else "preserved",
+                "cleanup_pending": pending}
 
     def set_sprite_playback_speed(self, name: str, fps: float) -> dict[str, Any]:
         """Set sprite animation speed in frames per second."""

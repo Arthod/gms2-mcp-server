@@ -10,6 +10,11 @@ from typing import Any
 
 from PIL import Image
 
+from .metadata import _atomic_write, _check_unchanged
+
+
+_MAX_DECODED_PIXELS = 32_000_000
+
 
 def png_size(path: Path) -> tuple[int, int]:
     with path.open("rb") as image:
@@ -116,29 +121,74 @@ def _sprite_inputs(image_paths: list[str], fps: float | None) -> tuple[list[Path
     if len(dimensions) != 1:
         raise ValueError("All sprite frames must have the same dimensions")
     width, height = dimensions.pop()
+    if width * height * len(sources) > _MAX_DECODED_PIXELS:
+        raise ValueError("Sprite frames exceed the 32 million decoded pixel limit")
     return sources, width, height
 
 
 def _write_sprite_frames(
     directory: Path, sources: list[Path], frame_ids: list[str], layer_id: str,
+    source_size: tuple[int, int],
     target_size: tuple[int, int] | None = None,
     crop_bounds: tuple[int, int, int, int] | None = None,
 ) -> None:
-    for source, frame_id in zip(sources, frame_ids):
-        if target_size is None and crop_bounds is None:
-            content = source.read_bytes()
-        else:
-            with Image.open(source) as original:
-                output = BytesIO()
-                image = original.crop(crop_bounds) if crop_bounds else original
-                if target_size is not None:
-                    image = image.resize(target_size, Image.Resampling.NEAREST)
-                image.save(output, format="PNG")
-                content = output.getvalue()
-        (directory / f"{frame_id}.png").write_bytes(content)
+    staged: list[bytes] = []
+    for source in sources:
+        raw = source.read_bytes()
+        try:
+            with Image.open(BytesIO(raw)) as original:
+                if original.format != "PNG":
+                    raise ValueError(f"Expected a PNG image: {source}")
+                if original.size != source_size:
+                    raise ValueError(f"PNG dimensions changed while importing: {source}")
+                if original.width * original.height * len(sources) > _MAX_DECODED_PIXELS:
+                    raise ValueError("Sprite frames exceed the 32 million decoded pixel limit")
+                original.load()
+                if target_size is None and crop_bounds is None:
+                    content = raw
+                else:
+                    image = original.crop(crop_bounds) if crop_bounds else original
+                    if target_size is not None:
+                        image = image.resize(target_size, Image.Resampling.NEAREST)
+                    output = BytesIO()
+                    image.save(output, format="PNG")
+                    content = output.getvalue()
+        except (OSError, SyntaxError) as exc:
+            raise ValueError(f"Cannot decode PNG image: {source}") from exc
+        staged.append(content)
+    for content, frame_id in zip(staged, frame_ids):
+        _atomic_write(directory / f"{frame_id}.png", content, expected=None)
         layer_path = directory / "layers" / frame_id
         layer_path.mkdir(parents=True)
-        (layer_path / f"{layer_id}.png").write_bytes(content)
+        _atomic_write(layer_path / f"{layer_id}.png", content, expected=None)
+
+
+def _cleanup_sprite_frames(
+    directory: Path, frame_ids: list[str], layer_ids: list[str],
+    originals: dict[Path, bytes] | None = None,
+) -> list[str]:
+    """Remove frame files without touching changed or unrecognized content."""
+    pending: list[str] = []
+    for frame_id in frame_ids:
+        layer_path = directory / "layers" / frame_id
+        paths = [directory / f"{frame_id}.png"] + [
+            layer_path / f"{layer_id}.png" for layer_id in layer_ids
+        ]
+        for path in paths:
+            if not path.exists():
+                continue
+            try:
+                if originals is not None:
+                    _check_unchanged({path: originals[path]})
+                path.unlink()
+            except (OSError, ValueError):
+                pending.append(path.relative_to(directory).as_posix())
+        if layer_path.is_dir():
+            try:
+                layer_path.rmdir()
+            except OSError:
+                pending.append(layer_path.relative_to(directory).as_posix())
+    return pending
 
 
 def _sprite_alpha_bounds(sources: list[Path]) -> tuple[int, int, int, int]:

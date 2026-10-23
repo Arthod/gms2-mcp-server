@@ -1355,6 +1355,163 @@ def test_replace_sprite_frames_preserves_custom_origin(tmp_path):
     assert (sprite["sequence"]["xorigin"], sprite["sequence"]["yorigin"]) == (6, 20)
 
 
+def test_replace_sprite_frames_removes_partial_staging_on_write_failure(tmp_path, monkeypatch):
+    import gms2_mcp.sprites as sprites_module
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    image = tmp_path / "frame.png"
+    Image.new("RGBA", (8, 8), "red").save(image)
+    project.create_sprite("spr_test", [str(image)], fps=8)
+    directory = tmp_path / "sprites/spr_test"
+    before = {path.relative_to(directory): path.read_bytes()
+              for path in directory.rglob("*") if path.is_file()}
+    write = sprites_module._atomic_write
+    calls = 0
+
+    def fail_second(path, content, *, expected):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated interrupted PNG write")
+        write(path, content, expected=expected)
+
+    monkeypatch.setattr(sprites_module, "_atomic_write", fail_second)
+    with pytest.raises(OSError, match="interrupted"):
+        project.replace_sprite_frames("spr_test", [str(image)])
+    assert {path.relative_to(directory): path.read_bytes()
+            for path in directory.rglob("*") if path.is_file()} == before
+
+
+def test_replace_sprite_frames_restores_old_sprite_if_metadata_write_fails(
+    tmp_path, monkeypatch,
+):
+    import gms2_mcp.project as project_module
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    image = tmp_path / "frame.png"
+    Image.new("RGBA", (8, 8), "red").save(image)
+    project.create_sprite("spr_test", [str(image)], fps=8)
+    directory = tmp_path / "sprites/spr_test"
+    before = {path.relative_to(directory): path.read_bytes()
+              for path in directory.rglob("*") if path.is_file()}
+
+    def fail_metadata(*_args):
+        raise OSError("metadata locked")
+
+    monkeypatch.setattr(project_module, "_write_yy", fail_metadata)
+    with pytest.raises(OSError, match="metadata locked"):
+        project.replace_sprite_frames("spr_test", [str(image)])
+    assert {path.relative_to(directory): path.read_bytes()
+            for path in directory.rglob("*") if path.is_file()} == before
+
+
+def test_replace_sprite_frames_reports_locked_old_file_without_undoing_new_sprite(
+    tmp_path, monkeypatch,
+):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    Image.new("RGBA", (8, 8), "red").save(first)
+    Image.new("RGBA", (8, 8), "blue").save(second)
+    project.create_sprite("spr_test", [str(first)], fps=8)
+    directory = tmp_path / "sprites/spr_test"
+    old_id = project.get_resource("spr_test")["metadata"]["frames"][0]["name"]
+    old_image = directory / f"{old_id}.png"
+    unlink = Path.unlink
+
+    def locked(path, *args, **kwargs):
+        if path == old_image:
+            raise PermissionError("old frame locked")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    result = project.replace_sprite_frames("spr_test", [str(second)])
+    new_id = project.get_resource("spr_test")["metadata"]["frames"][0]["name"]
+    assert new_id != old_id
+    assert (directory / f"{new_id}.png").is_file()
+    assert old_image.is_file()
+    assert result["cleanup_pending"] == [f"{old_id}.png"]
+
+
+def test_replace_sprite_frames_preserves_old_file_changed_during_replace(
+    tmp_path, monkeypatch,
+):
+    import gms2_mcp.project as project_module
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    image = tmp_path / "frame.png"
+    Image.new("RGBA", (8, 8), "red").save(image)
+    project.create_sprite("spr_test", [str(image)], fps=8)
+    directory = tmp_path / "sprites/spr_test"
+    old_id = project.get_resource("spr_test")["metadata"]["frames"][0]["name"]
+    old_image = directory / f"{old_id}.png"
+    write_metadata = project_module._write_yy
+
+    def external_edit(path, data):
+        old_image.write_bytes(b"external edit")
+        write_metadata(path, data)
+
+    monkeypatch.setattr(project_module, "_write_yy", external_edit)
+    result = project.replace_sprite_frames("spr_test", [str(image)])
+    assert old_image.read_bytes() == b"external edit"
+    assert f"{old_id}.png" in result["cleanup_pending"]
+
+
+def test_sprite_import_rejects_corrupt_png_after_valid_header(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    image = tmp_path / "broken.png"
+    Image.new("RGBA", (8, 8), "red").save(image)
+    image.write_bytes(image.read_bytes()[:32])
+    with pytest.raises(ValueError, match="Cannot decode PNG"):
+        project.create_sprite("spr_broken", [str(image)], fps=8)
+    assert not (tmp_path / "sprites/spr_broken").exists()
+
+
+def test_sprite_import_caps_total_decoded_pixels(tmp_path, monkeypatch):
+    import gms2_mcp.sprites as sprites_module
+
+    project = GameMakerProject(make_project(tmp_path))
+    monkeypatch.setattr(sprites_module, "png_size", lambda _path: (4096, 4096))
+    with pytest.raises(ValueError, match="decoded pixel limit"):
+        project.create_sprite("spr_huge", ["first.png", "second.png"], fps=8)
+    assert not (tmp_path / "sprites/spr_huge").exists()
+
+
+def test_replace_sprite_frames_rejects_multilayer_without_changes(tmp_path):
+    import copy
+    import uuid
+
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    image = tmp_path / "frame.png"
+    Image.new("RGBA", (8, 8), "red").save(image)
+    project.create_sprite("spr_layers", [str(image)], fps=8)
+    directory = tmp_path / "sprites/spr_layers"
+    metadata_path = directory / "spr_layers.yy"
+    metadata = read_yy(metadata_path)
+    second = copy.deepcopy(metadata["layers"][0])
+    second["name"] = second["%Name"] = str(uuid.uuid4())
+    metadata["layers"].append(second)
+    metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    frame_id = metadata["frames"][0]["name"]
+    first_layer = directory / "layers" / frame_id / f"{metadata['layers'][0]['name']}.png"
+    (first_layer.parent / f"{second['name']}.png").write_bytes(first_layer.read_bytes())
+    before = {path.relative_to(directory): path.read_bytes()
+              for path in directory.rglob("*") if path.is_file()}
+    with pytest.raises(ValueError, match="exactly one image layer"):
+        project.replace_sprite_frames("spr_layers", [str(image)])
+    assert {path.relative_to(directory): path.read_bytes()
+            for path in directory.rglob("*") if path.is_file()} == before
+
+
 def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
     from PIL import Image
 

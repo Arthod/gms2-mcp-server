@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hardened sprite imports and frame replacement with full PNG decoding, a decoded-pixel limit, atomic staging, and non-destructive cleanup reporting.
 - Added required modern GameMaker font metadata fields after an Igor asset-load check; the edited fixture now loads and links before the account permission gate.
 - Added dependency previews and revision-guarded deletion for unreferenced resources, including room and Asset Browser order cleanup.
 - Added source-snapshot checks and preview revisions to reject detected concurrent edits.

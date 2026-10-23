@@ -1174,33 +1174,30 @@ class GameMakerProject:
             raise ValueError(f"Font cannot regenerate its bitmap: {name}")
         return self._inside_project(reference["path"]), data
 
+    def _set_font_fields(self, name: str, fields: dict[str, Any]) -> None:
+        path, data = self._editable_font(name)
+        data.update(fields)
+        data["regenerateBitmap"] = True
+        _write_yy(path, data)
+
     def set_font_family(self, name: str, family: str) -> dict[str, Any]:
         """Choose an installed family for an existing font."""
         family = font_family(family)
-        path, data = self._editable_font(name)
-        data["fontName"] = family
-        data["regenerateBitmap"] = True
-        _write_yy(path, data)
+        self._set_font_fields(name, {"fontName": family})
         return {"name": name, "family": family, "regeneration_requested": True}
 
     def set_font_size(self, name: str, size: float) -> dict[str, Any]:
         """Set one font's point size."""
         size = font_size(size)
-        path, data = self._editable_font(name)
-        data["size"] = size
-        data["regenerateBitmap"] = True
-        _write_yy(path, data)
+        self._set_font_fields(name, {"size": size})
         return {"name": name, "size": size, "regeneration_requested": True}
 
     def set_font_style(self, name: str, bold: bool, italic: bool) -> dict[str, Any]:
         """Set one font's bold and italic style."""
         if type(bold) is not bool or type(italic) is not bool:
             raise ValueError("Bold and italic must be booleans")
-        path, data = self._editable_font(name)
-        data["bold"], data["italic"] = bold, italic
-        data["styleName"] = "Bold Italic" if bold and italic else "Bold" if bold else "Italic" if italic else "Regular"
-        data["regenerateBitmap"] = True
-        _write_yy(path, data)
+        style = "Bold Italic" if bold and italic else "Bold" if bold else "Italic" if italic else "Regular"
+        self._set_font_fields(name, {"bold": bold, "italic": italic, "styleName": style})
         return {"name": name, "bold": bold, "italic": italic,
                 "regeneration_requested": True}
 
@@ -1208,10 +1205,7 @@ class GameMakerProject:
         """Enable or disable anti-aliasing for one font."""
         if type(enabled) is not bool:
             raise ValueError("Enabled must be a boolean")
-        path, data = self._editable_font(name)
-        data["AntiAlias"] = int(enabled)
-        data["regenerateBitmap"] = True
-        _write_yy(path, data)
+        self._set_font_fields(name, {"AntiAlias": int(enabled)})
         return {"name": name, "enabled": enabled, "regeneration_requested": True}
 
     def set_font_character_ranges(
@@ -1219,10 +1213,7 @@ class GameMakerProject:
     ) -> dict[str, Any]:
         """Replace the Unicode ranges rendered into one font."""
         ranges = font_ranges(ranges)
-        path, data = self._editable_font(name)
-        data["ranges"] = ranges
-        data["regenerateBitmap"] = True
-        _write_yy(path, data)
+        self._set_font_fields(name, {"ranges": ranges})
         return {"name": name, "ranges": ranges, "regeneration_requested": True}
 
     def set_font_texture_group(self, name: str, group_name: str) -> dict[str, str]:
@@ -2018,6 +2009,13 @@ class GameMakerProject:
             "views": room.get("views", []),
         }
 
+    def _set_room_view_fields(
+        self, room_name: str, view_index: int, fields: dict[str, Any],
+    ) -> None:
+        path, room = self._room(room_name)
+        _room_view(room, view_index).update(fields)
+        _write_yy(path, room)
+
     def set_room_size(self, room_name: str, width: int, height: int) -> dict[str, Any]:
         """Set room dimensions without changing cameras or viewport sizes."""
         _room_rectangle(0, 0, width, height)
@@ -2067,10 +2065,7 @@ class GameMakerProject:
         """Set one room viewport's visibility."""
         if type(visible) is not bool:
             raise ValueError("Visible must be a boolean")
-        path, room = self._room(room_name)
-        view = _room_view(room, view_index)
-        view["visible"] = visible
-        _write_yy(path, room)
+        self._set_room_view_fields(room_name, view_index, {"visible": visible})
         return {"room": room_name, "view_index": view_index, "visible": visible}
 
     def set_room_camera_view(
@@ -2079,10 +2074,8 @@ class GameMakerProject:
     ) -> dict[str, Any]:
         """Set the room rectangle seen by one camera view."""
         _room_rectangle(x, y, width, height)
-        path, room = self._room(room_name)
-        view = _room_view(room, view_index)
-        view.update({"xview": x, "yview": y, "wview": width, "hview": height})
-        _write_yy(path, room)
+        self._set_room_view_fields(room_name, view_index,
+                                   {"xview": x, "yview": y, "wview": width, "hview": height})
         return {"room": room_name, "view_index": view_index,
                 "x": x, "y": y, "width": width, "height": height}
 
@@ -2092,10 +2085,8 @@ class GameMakerProject:
     ) -> dict[str, Any]:
         """Set where one camera view is displayed in the window."""
         _room_rectangle(x, y, width, height)
-        path, room = self._room(room_name)
-        view = _room_view(room, view_index)
-        view.update({"xport": x, "yport": y, "wport": width, "hport": height})
-        _write_yy(path, room)
+        self._set_room_view_fields(room_name, view_index,
+                                   {"xport": x, "yport": y, "wport": width, "hport": height})
         return {"room": room_name, "view_index": view_index,
                 "x": x, "y": y, "width": width, "height": height}
 
@@ -2106,10 +2097,8 @@ class GameMakerProject:
         if object_name == "":
             raise ValueError("Object name must be nonempty or null to clear")
         obj = self._typed_resource(object_name, "GMObject") if object_name else None
-        path, room = self._room(room_name)
-        view = _room_view(room, view_index)
-        view["objectId"] = {"name": object_name, "path": obj["path"]} if obj else None
-        _write_yy(path, room)
+        reference = {"name": object_name, "path": obj["path"]} if obj else None
+        self._set_room_view_fields(room_name, view_index, {"objectId": reference})
         return {"room": room_name, "view_index": view_index, "object": object_name}
 
     def set_room_camera_follow_settings(
@@ -2131,10 +2120,7 @@ class GameMakerProject:
         for key in ("hspeed", "vspeed"):
             if key in changes and (speed := _finite_number(changes[key], key)) != -1 and speed < 0:
                 raise ValueError(f"{key} must be -1 or nonnegative")
-        path, room = self._room(room_name)
-        view = _room_view(room, view_index)
-        view.update(changes)
-        _write_yy(path, room)
+        self._set_room_view_fields(room_name, view_index, changes)
         return {"room": room_name, "view_index": view_index, **changes}
 
     def list_instances(self, room_name: str) -> list[dict[str, Any]]:
@@ -2149,6 +2135,15 @@ class GameMakerProject:
             if layer.get("resourceType") == "GMRInstanceLayer"
             for instance in layer.get("instances", [])
         ]
+
+    def _set_room_element_fields(
+        self, room_name: str, name: str,
+        find: Callable[[dict, str], tuple[dict, dict]], fields: dict[str, Any],
+    ) -> None:
+        path, room = self._room(room_name)
+        _, element = find(room, name)
+        element.update(fields)
+        _write_yy(path, room)
 
     def place_instance(
         self, room_name: str, object_name: str, layer_name: str,
@@ -2183,10 +2178,8 @@ class GameMakerProject:
         """Move a room instance to new coordinates."""
         _finite_number(x, "x")
         _finite_number(y, "y")
-        path, room = self._room(room_name)
-        _, instance = _room_instance(room, instance_name)
-        instance["x"], instance["y"] = x, y
-        _write_yy(path, room)
+        self._set_room_element_fields(room_name, instance_name, _room_instance,
+                                      {"x": x, "y": y})
         return {"name": instance_name, "room": room_name, "x": x, "y": y}
 
     def set_instance_scale(
@@ -2195,10 +2188,8 @@ class GameMakerProject:
         """Set both scale axes of one room instance."""
         _finite_number(scale_x, "scale_x")
         _finite_number(scale_y, "scale_y")
-        path, room = self._room(room_name)
-        _, instance = _room_instance(room, instance_name)
-        instance["scaleX"], instance["scaleY"] = scale_x, scale_y
-        _write_yy(path, room)
+        self._set_room_element_fields(room_name, instance_name, _room_instance,
+                                      {"scaleX": scale_x, "scaleY": scale_y})
         return {"room": room_name, "name": instance_name,
                 "scaleX": scale_x, "scaleY": scale_y}
 
@@ -2207,10 +2198,8 @@ class GameMakerProject:
     ) -> dict[str, Any]:
         """Set the rotation in degrees of one room instance."""
         _finite_number(rotation, "rotation")
-        path, room = self._room(room_name)
-        _, instance = _room_instance(room, instance_name)
-        instance["rotation"] = rotation
-        _write_yy(path, room)
+        self._set_room_element_fields(room_name, instance_name, _room_instance,
+                                      {"rotation": rotation})
         return {"room": room_name, "name": instance_name, "rotation": rotation}
 
     def move_instance_to_layer(
@@ -2284,10 +2273,8 @@ class GameMakerProject:
         """Move one placed sprite to new room coordinates."""
         _finite_number(x, "x")
         _finite_number(y, "y")
-        path, room = self._room(room_name)
-        _, element = _room_sprite_element(room, element_name)
-        element["x"], element["y"] = x, y
-        _write_yy(path, room)
+        self._set_room_element_fields(room_name, element_name, _room_sprite_element,
+                                      {"x": x, "y": y})
         return {"room": room_name, "name": element_name, "x": x, "y": y}
 
     def set_sprite_element_scale(
@@ -2296,10 +2283,8 @@ class GameMakerProject:
         """Set both scale axes of one placed sprite."""
         _finite_number(scale_x, "scale_x")
         _finite_number(scale_y, "scale_y")
-        path, room = self._room(room_name)
-        _, element = _room_sprite_element(room, element_name)
-        element["scaleX"], element["scaleY"] = scale_x, scale_y
-        _write_yy(path, room)
+        self._set_room_element_fields(room_name, element_name, _room_sprite_element,
+                                      {"scaleX": scale_x, "scaleY": scale_y})
         return {"room": room_name, "name": element_name,
                 "scaleX": scale_x, "scaleY": scale_y}
 
@@ -2308,10 +2293,8 @@ class GameMakerProject:
     ) -> dict[str, Any]:
         """Set the rotation in degrees of one placed sprite."""
         _finite_number(rotation, "rotation")
-        path, room = self._room(room_name)
-        _, element = _room_sprite_element(room, element_name)
-        element["rotation"] = rotation
-        _write_yy(path, room)
+        self._set_room_element_fields(room_name, element_name, _room_sprite_element,
+                                      {"rotation": rotation})
         return {"room": room_name, "name": element_name, "rotation": rotation}
 
     def move_sprite_element_to_layer(

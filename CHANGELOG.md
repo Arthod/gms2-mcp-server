@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Standardized metadata updates across font settings, room camera views, and placed instance and sprite transforms with small shared write helpers.
 - Consolidated duplicate room viewport validation and refreshed release and security documentation to match the current tool set.
 - Removed repetitive multi-read and multi-sprite imports; use `read_gml` and `create_sprite_from_region` for each independent asset. Resource rename now requires the revision from its separate preview tool.
 - Added Gesture support to focused object-event tools, including validation of instance and global subevents and source paths.

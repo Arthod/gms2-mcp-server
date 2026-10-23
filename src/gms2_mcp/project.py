@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import difflib
-import json
 import math
 import os
 import re
@@ -24,10 +23,12 @@ from .metadata import (
     _append_yy_array_source,
     _append_yy_arrays,
     _creating_directory,
+    _read_text_with_bom,
     _remove_yy_array_entry_source,
     _write_gml,
     _write_many,
     _write_yy,
+    _yy_bytes,
     read_yy,
 )
 from .sprites import (
@@ -328,9 +329,7 @@ class GameMakerProject:
         edits = []
         references = 0
         for path in self._project_text_files():
-            original = path.read_bytes()
-            bom = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
-            source = original[len(bom):].decode("utf-8")
+            bom, source = _read_text_with_bom(path)
             updated, count = names.subn(lambda match: renames[match.group()], source)
             references += count
             target = path
@@ -418,9 +417,8 @@ class GameMakerProject:
         folder = {"$GMFolder": "", "%Name": name, "folderPath": path,
                   "name": name, "resourceType": "GMFolder", "resourceVersion": "2.0"}
         changes: dict[Path, bytes] = {}
-        raw = self.file.read_bytes()
-        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-        source = _append_yy_array_source(raw[len(bom):].decode("utf-8"), self.file,
+        bom, source = _read_text_with_bom(self.file)
+        source = _append_yy_array_source(source, self.file,
                                          "Folders", folder, 0)
         changes[self.file] = bom + source.encode("utf-8")
 
@@ -431,9 +429,8 @@ class GameMakerProject:
                         if item["path"].rsplit("/", 1)[0] == path.rsplit("/", 1)[0]]
             entry = {"name": name, "order": max(siblings, default=0) + 1,
                      "path": path}
-            raw = order_file.read_bytes()
-            bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-            source = _append_yy_array_source(raw[len(bom):].decode("utf-8"), order_file,
+            bom, source = _read_text_with_bom(order_file)
+            source = _append_yy_array_source(source, order_file,
                                              "FolderOrderSettings", entry, 0)
             changes[order_file] = bom + source.encode("utf-8")
         _write_many(changes)
@@ -473,18 +470,16 @@ class GameMakerProject:
             metadata = read_yy(self._inside_project(resource["path"]))
             if metadata.get("parent", {}).get("path") == path:
                 raise ValueError(f"Asset group contains resources: {path}")
-        raw = self.file.read_bytes()
-        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-        source = _remove_yy_array_entry_source(raw[len(bom):].decode("utf-8"),
+        bom, source = _read_text_with_bom(self.file)
+        source = _remove_yy_array_entry_source(source,
                                                "folderPath", path)
         changes = {self.file: bom + source.encode("utf-8")}
         order_file = self.file.with_suffix(".resource_order")
         if order_file.exists():
             order = read_yy(order_file)
             if any(item.get("path") == path for item in order.get("FolderOrderSettings", [])):
-                raw = order_file.read_bytes()
-                bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-                source = _remove_yy_array_entry_source(raw[len(bom):].decode("utf-8"),
+                bom, source = _read_text_with_bom(order_file)
+                source = _remove_yy_array_entry_source(source,
                                                        "path", path)
                 changes[order_file] = bom + source.encode("utf-8")
         _write_many(changes)
@@ -553,9 +548,7 @@ class GameMakerProject:
             if not old:
                 raise ValueError("Old GML snippet must not be empty")
             if path not in staged:
-                raw = path.read_bytes()
-                bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-                staged[path] = (bom, raw.decode("utf-8-sig"))
+                staged[path] = _read_text_with_bom(path)
             bom, source = staged[path]
             count = source.count(old)
             if count != 1:
@@ -939,9 +932,7 @@ class GameMakerProject:
                     )
                     images[source] = output.getvalue()
 
-        raw = path.read_bytes()
-        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-        metadata = raw[len(bom):].decode("utf-8")
+        bom, metadata = _read_text_with_bom(path)
         numbers = _scaled_sprite_geometry(data, width, height)
         for key, value in numbers.items():
             pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?'
@@ -1000,7 +991,7 @@ class GameMakerProject:
         metadata.setdefault("eventList", []).append(new_event)
         _write_many({
             source: b"",
-            path: (json.dumps(metadata, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+            path: _yy_bytes(metadata),
         })
         return {"object": object_name, "event": event_name, "event_number": event_num,
                 "collision_object": collision_object}

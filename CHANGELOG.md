@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Consolidated repeated UTF-8 BOM and GameMaker metadata serialization code; removed stale local build and cache artifacts.
 - Improved MCP tool errors, structured result schemas, and tool effect annotations; added a protocol audit.
 - Added focused font creation, inspection, family, size, style, anti-aliasing, Unicode range, and texture-group tools.
 - Added explicit room size, camera view, viewport, and camera-follow inspection and editing tools.

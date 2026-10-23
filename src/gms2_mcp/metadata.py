@@ -67,6 +67,17 @@ def _atomic_write(path: Path, content: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _read_text_with_bom(path: Path) -> tuple[bytes, str]:
+    """Read GameMaker text while retaining its optional UTF-8 BOM."""
+    raw = path.read_bytes()
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    return bom, raw[len(bom):].decode("utf-8")
+
+
+def _yy_bytes(data: dict[str, Any]) -> bytes:
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def _write_many(changes: dict[Path, bytes]) -> None:
     """Apply related file edits and restore earlier files if a later write fails."""
     originals = {path: path.read_bytes() if path.exists() else None for path in changes}
@@ -107,8 +118,7 @@ def _write_gml(path: Path, code: str) -> None:
 
 def _write_yy(path: Path, data: dict[str, Any]) -> None:
     """Replace one metadata file only after the new content is fully written."""
-    content = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    _atomic_write(path, content)
+    _atomic_write(path, _yy_bytes(data))
 
 
 def _append_yy_array_source(
@@ -197,9 +207,7 @@ def _append_yy_arrays(
     path: Path, edits: list[tuple[str, dict[str, Any], int]],
 ) -> None:
     """Append one or more arrays with one read and one atomic write."""
-    raw = path.read_bytes()
-    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-    source = raw[len(bom):].decode("utf-8")
+    bom, source = _read_text_with_bom(path)
     for key, item, occurrence in edits:
         source = _append_yy_array_source(source, path, key, item, occurrence)
     _atomic_write(path, bom + source.encode("utf-8"))

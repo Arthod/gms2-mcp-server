@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `compile_project` to run a selected local Windows Igor runtime and return compiler diagnostics without launching the game.
+
 ## 0.1.0 — public alpha preparation
 
 - Exposed composable MCP tools for GameMaker resources, GML, sprites, rooms, and Asset Browser groups.

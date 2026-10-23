@@ -35,7 +35,7 @@ Every tool takes `project_file`, the absolute path to an existing `.yyp` file. G
 1. Commit or back up the GameMaker project, then call `list_resources` and `validate_project` with its `.yyp` path.
 2. Use `get_resource`, `read_gml`, `list_asset_groups`, and `list_instances` to inspect relevant files.
 3. Make small edits. For GML, use `replace_gml_batch` with `dry_run=true` before applying a multi-file change. To create an object, call `create_object`, then `set_object_sprite`, `create_object_event`, and `set_object_event_code` as needed.
-4. Call `validate_project` again, inspect the Git diff, and compile and test the game in GameMaker. Validation checks linked files and metadata, **not** GML syntax or gameplay.
+4. Call `validate_project` again, inspect the Git diff, and use `compile_project` with an installed Igor runtime to check compiler diagnostics. Play-test in GameMaker separately. Structural validation does **not** check GML syntax or gameplay.
 
 The server does not decide game mechanics or generate art. An MCP client can use these tools to implement those choices in a project.
 
@@ -44,6 +44,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 | Area | Tools | What they do |
 | --- | --- | --- |
 | Project inspection | `list_resources`, `get_resource`, `validate_project` | Read resource metadata and check linked files. |
+| Build diagnostics | `compile_project` | Compile with an explicitly selected local Igor runtime and return structured errors plus build output. It does not launch the game. |
 | GML | `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch` | Read code or replace exact snippets; batch edits support a dry run. |
 | Scripts and objects | `create_script`, `set_script_code`, `create_object`, `set_object_sprite`, `create_object_event`, `set_object_event_code`, `remove_object_event` | Build scripts and objects one step at a time. Events currently support Create, Step, Draw, and Draw GUI; removal supports Draw and Draw GUI. |
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `create_sprites_from_regions`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `set_sprite_playback_speed`, `resize_sprite` | Import PNGs, inspect frames, and edit sprite size, origin, or playback. |
@@ -60,17 +61,32 @@ The server does not decide game mechanics or generate art. An MCP client can use
 - `set_room_background` preserves display settings. Use `set_room_background_properties` to change stretch or colour explicitly. `place_instance` requires an existing named instance layer.
 - Tool annotations describe read and write effects to MCP clients. They do not restrict filesystem access.
 
+### Compile a project
+
+GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settings/Building_via_Command_Line.htm) documents Igor's `Windows Compile` command. Supply the `.yyp` file, `Igor.exe`, the matching runtime directory, and exactly one GameMaker account folder (`user_folder`) or licence file (`license_file`). The IDE must have been signed in at least once. For example:
+
+```json
+{
+  "project_file": "C:/games/example/example.yyp",
+  "igor_path": "C:/ProgramData/GameMakerStudio2/Cache/runtimes/runtime-VERSION/bin/igor/windows/x64/Igor.exe",
+  "runtime_path": "C:/ProgramData/GameMakerStudio2/Cache/runtimes/runtime-VERSION",
+  "user_folder": "C:/Users/USER/AppData/Roaming/GameMakerStudio2/USER_ID"
+}
+```
+
+`compile_project` reports `status` (`success`, `failed`, or `timeout`), Igor's `exit_code`, parsed `diagnostics` with source and line when available, and the last 64 KB of `output`. It detects compiler errors even if Igor exits with code zero. Build files are created in a temporary directory and removed afterward. The timeout defaults to 300 seconds and can be set from 1 to 900 seconds. This tool currently supports local Windows builds only.
+
 ## Safety and compatibility
 
 The server writes directly to the files of the project supplied by the caller. Do not have GameMaker or another editor save the same project simultaneously: there is no project-wide lock. Large edits use best-effort rollback, not an operating-system transaction. Restrict which MCP clients and users can call this local server, and review imported image paths because image inputs can be read from outside the project. See [SECURITY.md](SECURITY.md).
 
-Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not compile or run projects, manage sound, fonts, tilesets, tile layers, or all object events. See the [release review](docs/release-review.md) for planned coverage and gates.
+Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not run projects or manage sound, fonts, tilesets, tile layers, or all object events. See the [release review](docs/release-review.md) for planned coverage and gates.
 
 GameMaker format references: [Project Format](https://manual.gamemaker.io/lts/en/Additional_Information/Project_Format.htm), [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), and [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm).
 
 ## Development and attribution
 
-The server package is in `src/gms2_mcp/`: `server.py` exposes MCP tools, `project.py` owns project operations, `metadata.py` handles GameMaker metadata and atomic writes, and `sprites.py` handles sprite metadata and PNG work. Tests use disposable project fixtures.
+The server package is in `src/gms2_mcp/`: `server.py` exposes MCP tools, `project.py` owns project operations, `compiler.py` runs Igor, `metadata.py` handles GameMaker metadata and atomic writes, and `sprites.py` handles sprite metadata and PNG work. Tests use disposable project fixtures.
 
 ```sh
 python -m pip install -e ".[dev]"

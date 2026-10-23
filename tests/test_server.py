@@ -1,9 +1,11 @@
 """Check that the registered tools work through the MCP protocol."""
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from mcp import Client, StdioServerParameters
 
@@ -19,7 +21,8 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 37
+            assert len(discovered) == 38
+            assert discovered["compile_project"].annotations.read_only_hint is False
             assert discovered["list_resources"].annotations.read_only_hint is True
             assert discovered["replace_gml"].annotations.destructive_hint is True
             assert discovered["rename_resources"].annotations.destructive_hint is True
@@ -38,6 +41,16 @@ def test_list_resources_over_mcp(tmp_path):
             assert "create_room" not in discovered
             assert "layer_name" in discovered["place_instance"].input_schema["required"]
             assert "code" not in discovered["create_script"].input_schema["properties"]
+            with patch("gms2_mcp.server.run_compile", return_value={
+                "status": "success", "exit_code": 0, "diagnostics": [],
+                "output": "Compile complete\n", "output_truncated": False,
+            }):
+                compiled = await client.call_tool("compile_project", {
+                    "project_file": str(project_file), "igor_path": "Igor.exe",
+                    "runtime_path": "runtime", "user_folder": "user",
+                })
+            assert not compiled.is_error
+            assert json.loads(compiled.content[0].text)["status"] == "success"
             for sprite_tool in (
                 "create_sprite", "create_sprite_from_sheet",
                 "create_sprite_from_region", "create_sprites_from_regions",

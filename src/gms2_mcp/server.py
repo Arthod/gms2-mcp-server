@@ -5,6 +5,7 @@ from __future__ import annotations
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
+from .compiler import compile_project as run_compile
 from .project import GameMakerProject
 
 server = MCPServer("gms2-mcp-server")
@@ -23,6 +24,19 @@ def list_resources(project_file: str, resource_type: str | None = None) -> list[
 def validate_project(project_file: str) -> dict:
     """Find missing resource metadata and inconsistent sprite PNG files."""
     return GameMakerProject(project_file).validate_project()
+
+
+@server.tool(annotations=WRITE)
+def compile_project(
+    project_file: str, igor_path: str, runtime_path: str,
+    user_folder: str | None = None, license_file: str | None = None,
+    timeout_seconds: int = 300,
+) -> dict:
+    """Compile a Windows project with Igor and return errors; never launch the game."""
+    return run_compile(
+        project_file, igor_path, runtime_path, user_folder, license_file,
+        timeout_seconds,
+    )
 
 
 @server.tool(annotations=READ_ONLY)

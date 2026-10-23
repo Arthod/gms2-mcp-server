@@ -1,8 +1,4 @@
-"""GameMaker object-event identifiers and GML filenames.
-
-Event categories and subevents follow GameMaker's Object Events and Async Events
-manual pages. The numeric metadata is also checked against existing .yy projects.
-"""
+"""GameMaker object-event IDs and GML filenames, checked against manual and .yy data."""
 
 from __future__ import annotations
 

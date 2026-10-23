@@ -180,7 +180,7 @@ class GameMakerProject:
     def _resource_references(self) -> Iterator[dict[str, Any]]:
         resources = read_yy(self.file).get("resources", [])
         if not isinstance(resources, list):
-            # This is malformed project data rather than a caller type error.
+            # Invalid project metadata, not a caller type error.
             raise ValueError(f"Invalid resources list in {self.file}")  # noqa: TRY004
         for entry in resources:
             if isinstance(entry, dict):

@@ -41,7 +41,7 @@ Every tool takes `project_file`, the absolute path to an existing `.yyp` file. G
 
 The server does not decide game mechanics or generate art. An MCP client can use these tools to implement those choices in a project.
 
-`validate_project` returns issues with a stable `code`, the owning `resource`, the metadata `path`, and a `message`. Broken references also include `field` to locate the exact link. It checks resource files, room order, instance creation order, object sprites and collision targets, room instances, placed sprites, backgrounds, and camera follow targets. It does not parse GML or replace an IDE build.
+`validate_project` returns issues with a stable `code`, the owning `resource`, the metadata `path`, and a `message`. Broken references also include `field` to locate the exact link. It checks resource files, room order (including nested room groups), instance creation order, object sprites and collision targets, room instances, placed sprites, backgrounds, and camera follow targets. It does not parse GML or replace an IDE build.
 
 ## Tool catalog
 
@@ -107,7 +107,7 @@ GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settin
 }
 ```
 
-`compile_project` reports `status` (`success`, `failed`, or `timeout`), Igor's `exit_code`, parsed `diagnostics` with source and line when available, and the last 64 KB of `output`. It detects compiler errors even if Igor exits with code zero. The ZIP and other build files are created in a temporary directory and removed afterward; the game is not launched. Packaging requires the GameMaker account to have permission for the Windows target. The timeout defaults to 300 seconds and can be set from 1 to 900 seconds. This tool currently supports local Windows builds only.
+`compile_project` reports `status` (`success`, `failed`, or `timeout`), Igor's `exit_code`, parsed `diagnostics` with source and line when available, and the last 64 KB of `output`. It detects compiler errors even if Igor exits with code zero. The ZIP and other build files are created in a temporary directory and removed afterward; the game is not launched. Packaging requires the GameMaker account to have permission for the Windows target. In our 2024.13.1 test, `Permission Error` with reason code `0000002A` stopped Igor before GML compilation, so that result did not confirm GML correctness. The timeout defaults to 300 seconds and can be set from 1 to 900 seconds. This tool currently supports local Windows builds only.
 
 ## Safety and compatibility
 

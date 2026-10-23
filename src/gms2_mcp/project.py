@@ -95,6 +95,27 @@ def _room_view_settings(room: dict) -> dict:
     return settings
 
 
+def _room_order_entries(
+    nodes: list, path: str = "RoomOrderNodes",
+    parents: tuple[tuple[list, dict], ...] = (),
+) -> Iterator[tuple[list, dict, str, tuple[tuple[list, dict], ...]]]:
+    """Walk room references inside room-order groups."""
+    if not isinstance(nodes, list):
+        raise ValueError(f"{path} must be an array")
+    for index, node in enumerate(nodes):
+        node_path = f"{path}[{index}]"
+        if not isinstance(node, dict):
+            raise ValueError(f"{node_path} must be an object")
+        if "roomId" in node:
+            yield nodes, node, f"{node_path}.roomId", parents
+        elif "children" in node:
+            yield from _room_order_entries(
+                node["children"], f"{node_path}.children", (*parents, (nodes, node)),
+            )
+        else:
+            raise ValueError(f"{node_path} needs roomId or children")
+
+
 def _room_rectangle(x: int, y: int, width: int, height: int) -> None:
     if any(type(value) is not int for value in (x, y, width, height)):
         raise ValueError("Rectangle coordinates and dimensions must be integers")
@@ -420,20 +441,19 @@ class GameMakerProject:
 
         room_names = {name for name, (_, kind, _) in loaded.items() if kind == "GMRoom"}
         order = project.get("RoomOrderNodes", [])
-        if not isinstance(order, list):
-            issue("invalid_metadata_shape", self.file.stem, self.file.name,
-                  "RoomOrderNodes", "RoomOrderNodes must be an array")
-            order = []
         ordered: set[str] = set()
-        for index, node in enumerate(order):
-            field = f"RoomOrderNodes[{index}].roomId"
-            room_id = node.get("roomId") if isinstance(node, dict) else None
-            check_ref(self.file.stem, self.file.name, field, room_id, "GMRoom")
-            if isinstance(room_id, dict) and isinstance(room_id.get("name"), str):
-                if room_id["name"] in ordered:
-                    issue("duplicate_room_order", self.file.stem, self.file.name,
-                          field, f"Room {room_id['name']!r} appears more than once")
-                ordered.add(room_id["name"])
+        try:
+            for _, node, field, _ in _room_order_entries(order):
+                room_id = node["roomId"]
+                check_ref(self.file.stem, self.file.name, field, room_id, "GMRoom")
+                if isinstance(room_id, dict) and isinstance(room_id.get("name"), str):
+                    if room_id["name"] in ordered:
+                        issue("duplicate_room_order", self.file.stem, self.file.name,
+                              field, f"Room {room_id['name']!r} appears more than once")
+                    ordered.add(room_id["name"])
+        except ValueError as exc:
+            issue("invalid_metadata_shape", self.file.stem, self.file.name,
+                  "RoomOrderNodes", str(exc))
         for name in sorted(room_names - ordered):
             issue("room_missing_from_order", name, self.file.name, "RoomOrderNodes",
                   f"Room {name!r} is absent from RoomOrderNodes")
@@ -827,8 +847,11 @@ class GameMakerProject:
         if len(project["resources"]) != len(resources) - 1:
             raise ValueError(f"Expected one project entry for {name}")
         if kind == "GMRoom":
-            project["RoomOrderNodes"] = [node for node in project.get("RoomOrderNodes", [])
-                                         if node.get("roomId", {}).get("path") != resource_path]
+            order = project.get("RoomOrderNodes", [])
+            for container, node, _, _ in list(_room_order_entries(order)):
+                room_id = node.get("roomId")
+                if isinstance(room_id, dict) and room_id.get("path") == resource_path:
+                    container.remove(node)
 
         changes = {self.file: _yy_bytes(project)}
         originals = {self.file: project.original}
@@ -885,7 +908,7 @@ class GameMakerProject:
                 if identifier.search(line) or resource_path in line:
                     blockers.append({"path": path.relative_to(self.root).as_posix(),
                                      "line": line_number, "text": line.strip()[:240]})
-        if kind == "GMRoom" and not project.get("RoomOrderNodes"):
+        if kind == "GMRoom" and not any(_room_order_entries(project.get("RoomOrderNodes", []))):
             blockers.append({"path": self.file.name, "line": 0,
                              "text": "Cannot delete the project's final room"})
 
@@ -1981,19 +2004,19 @@ class GameMakerProject:
         """Move an existing room to the first position in the project's room order."""
         self._room(room_name)
         project = read_yy(self.file)
-        order = project.get("RoomOrderNodes", [])
-        selected = None
-        remaining = []
-        for node in order:
-            if node.get("roomId", {}).get("name") == room_name:
-                if selected is not None:
-                    raise ValueError(f"Room order entry not found or ambiguous: {room_name}")
-                selected = node
-            else:
-                remaining.append(node)
-        if selected is None:
+        matches = [(container, node, parents)
+                   for container, node, _, parents in _room_order_entries(
+                       project.get("RoomOrderNodes", []))
+                   if isinstance(node.get("roomId"), dict)
+                   and node["roomId"].get("name") == room_name]
+        if len(matches) != 1:
             raise ValueError(f"Room order entry not found or ambiguous: {room_name}")
-        project["RoomOrderNodes"] = [selected, *remaining]
+        container, node, parents = matches[0]
+        container.remove(node)
+        container.insert(0, node)
+        for parent_container, group in reversed(parents):
+            parent_container.remove(group)
+            parent_container.insert(0, group)
         _write_yy(self.file, project)
         return {"room": room_name}
 

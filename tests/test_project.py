@@ -316,6 +316,63 @@ def test_delete_room_updates_order_but_keeps_final_room(tmp_path):
         "rm_fixture"]
 
 
+def test_nested_room_order_validation_and_edits(tmp_path):
+    from shutil import copytree
+
+    fixture = Path(__file__).parent / "fixtures/gamemaker_2024_13"
+    copytree(fixture, tmp_path / "fixture", dirs_exist_ok=True)
+    project_file = tmp_path / "fixture/mcp_fixture.yyp"
+    project = GameMakerProject(project_file)
+    project.create_room_from_layout("rm_second", "rm_fixture")
+    project.create_room_from_layout("rm_third", "rm_fixture")
+    yyp = read_yy(project_file)
+    first, second, third = yyp["RoomOrderNodes"]
+    yyp["RoomOrderNodes"] = [
+        first,
+        {"groupName": "Scenes", "children": [
+            second, {"groupName": "Later", "children": [third]},
+        ]},
+    ]
+    project_file.write_text(json.dumps(yyp), encoding="utf-8")
+
+    assert project.validate_project()["issues"] == []
+    project.set_start_room("rm_third")
+    order = read_yy(project_file)["RoomOrderNodes"]
+    assert order[0]["groupName"] == "Scenes"
+    assert order[0]["children"][0]["groupName"] == "Later"
+    assert order[0]["children"][0]["children"][0]["roomId"]["name"] == "rm_third"
+
+    preview = project.preview_resource_deletion("rm_second")
+    assert preview["can_delete"] is True
+    project.delete_resource("rm_second", preview["revision"])
+    assert project.validate_project()["issues"] == []
+    order = read_yy(project_file)["RoomOrderNodes"]
+    assert order[0]["children"] == [{"groupName": "Later", "children": [third]}]
+
+    order.append(third)
+    yyp = read_yy(project_file)
+    yyp["RoomOrderNodes"] = order
+    project_file.write_text(json.dumps(yyp), encoding="utf-8")
+    issues = project.validate_project()["issues"]
+    assert any(item["code"] == "duplicate_room_order"
+               and item["field"] == "RoomOrderNodes[2].roomId" for item in issues)
+
+
+def test_nested_final_room_cannot_be_deleted(tmp_path):
+    from shutil import copytree
+
+    fixture = Path(__file__).parent / "fixtures/gamemaker_2024_13"
+    copytree(fixture, tmp_path / "fixture", dirs_exist_ok=True)
+    project_file = tmp_path / "fixture/mcp_fixture.yyp"
+    yyp = read_yy(project_file)
+    yyp["RoomOrderNodes"] = [{"groupName": "Only", "children": yyp["RoomOrderNodes"]}]
+    project_file.write_text(json.dumps(yyp), encoding="utf-8")
+
+    project = GameMakerProject(project_file)
+    assert project.validate_project()["issues"] == []
+    assert project.preview_resource_deletion("rm_fixture")["can_delete"] is False
+
+
 def test_asset_group_primitives_keep_sprite_images_in_place(tmp_path):
     from PIL import Image
 

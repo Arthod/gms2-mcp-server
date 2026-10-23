@@ -48,6 +48,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 | GML | `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch` | Read code or replace exact snippets; batch edits support a dry run. |
 | Scripts and objects | `create_script`, `set_script_code`, `create_object`, `set_object_sprite`, `list_object_events`, `create_object_event`, `set_object_event_code`, `remove_object_event` | Build scripts and objects one step at a time. List, add, edit, or remove supported events independently. |
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `create_sprites_from_regions`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `set_sprite_playback_speed`, `resize_sprite` | Import PNGs, inspect frames, and edit sprite size, origin, or playback. |
+| Fonts | `create_font`, `inspect_font`, `set_font_family`, `set_font_size`, `set_font_style`, `set_font_antialiasing`, `set_font_character_ranges`, `set_font_texture_group` | Create and edit font resource settings and Unicode ranges. |
 | Asset Browser | `list_asset_groups`, `create_asset_group`, `move_resource_to_group`, `delete_empty_asset_group` | Manage nested Asset Browser groups without moving resource files. |
 | Names | `find_resource_references`, `preview_resource_renames`, `rename_resources` | Inspect references, preview exact changes, and rename sprites or objects. |
 | Rooms | `create_room_from_layout`, `set_start_room`, `list_room_layers`, `create_room_layer`, `delete_empty_room_layer`, `set_room_layer_depth`, `set_room_layer_visibility`, `set_room_background`, `set_room_background_properties`, `list_instances`, `place_instance`, `move_instance`, `set_instance_scale`, `set_instance_rotation`, `move_instance_to_layer`, `remove_instance`, `list_sprite_elements`, `place_sprite_element`, `move_sprite_element`, `set_sprite_element_scale`, `set_sprite_element_rotation`, `move_sprite_element_to_layer`, `remove_sprite_element` | Build layers; place and edit instances or decorative sprites. |
@@ -57,6 +58,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 
 - Creation tools do not silently assign art, code, or room content. `create_room_from_layout` copies supported settings and layer structure but leaves instances and background sprites empty.
 - Sprite creation requires an explicit FPS. Imported sprites start with centered origins. PNG frames must share a size; sheet import is row-major; transparent trimming uses one shared crop. Resizing uses nearest-neighbor sampling.
+- Font creation requires a font family installed on the machine running GameMaker. New fonts include printable ASCII and a missing-glyph character. Font tools edit source settings and request bitmap regeneration; GameMaker generates the glyph atlas. After editing an existing font, regenerate it in the Font Editor if its cached texture has not updated. Character ranges use inclusive Unicode code points (for example, `[{"lower": 32, "upper": 126}]`).
 - `replace_gml` requires exactly one match. Batch edits validate all replacements before writing and attempt rollback if a later write fails.
 - `preview_resource_renames` shows the same file and directory plan used by `rename_resources`. Renaming replaces matching identifier text, including comments and string literals; inspect the preview. Dynamically constructed names need manual review.
 - `set_room_background` preserves display settings. Use `set_room_background_properties` to change stretch or colour explicitly. `place_instance` requires an instance layer; `place_sprite_element` requires an asset layer. Layers may be nested; deleting a layer requires it to be empty.
@@ -97,13 +99,13 @@ GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settin
 
 The server writes directly to the files of the project supplied by the caller. Do not have GameMaker or another editor save the same project simultaneously: there is no project-wide lock. Large edits use best-effort rollback, not an operating-system transaction. Restrict which MCP clients and users can call this local server, and review imported image paths because image inputs can be read from outside the project. See [SECURITY.md](SECURITY.md).
 
-Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not run projects or manage sound, fonts, tilesets, or tile layers. See the [release review](docs/release-review.md) for planned coverage and gates.
+Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not run projects or manage sound, tilesets, or tile layers. See the [release review](docs/release-review.md) for planned coverage and gates.
 
-GameMaker format references: [Project Format](https://manual.gamemaker.io/lts/en/Additional_Information/Project_Format.htm), [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), and [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm).
+GameMaker format references: [Project Format](https://manual.gamemaker.io/lts/en/Additional_Information/Project_Format.htm), [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm), and [Fonts](https://manual.gamemaker.io/monthly/en/The_Asset_Editors/Fonts.htm).
 
 ## Development and attribution
 
-The server package is in `src/gms2_mcp/`: `server.py` exposes MCP tools, `project.py` owns project operations, `compiler.py` runs Igor, `metadata.py` handles GameMaker metadata and atomic writes, and `sprites.py` handles sprite metadata and PNG work. Tests use disposable project fixtures.
+The server package is in `src/gms2_mcp/`: `server.py` exposes MCP tools, `project.py` owns project operations, `compiler.py` runs Igor, `metadata.py` handles GameMaker metadata and atomic writes, `sprites.py` handles sprite metadata and PNG work, and `fonts.py` handles font metadata and validation. Tests use disposable project fixtures.
 
 ```sh
 python -m pip install -e ".[dev]"

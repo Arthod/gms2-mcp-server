@@ -21,7 +21,11 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 65
+            assert len(discovered) == 73
+            assert discovered["inspect_font"].annotations.read_only_hint is True
+            assert discovered["create_font"].annotations.destructive_hint is False
+            assert discovered["set_font_character_ranges"].annotations.destructive_hint is True
+            assert "ranges" in discovered["set_font_character_ranges"].input_schema["required"]
             assert discovered["list_object_events"].annotations.read_only_hint is True
             assert discovered["compile_project"].annotations.read_only_hint is False
             assert discovered["list_resources"].annotations.read_only_hint is True
@@ -74,6 +78,16 @@ def test_list_resources_over_mcp(tmp_path):
             )
             assert not result.is_error
             assert result.structured_content == {"result": []}
+            font = await client.call_tool("create_font", {
+                "project_file": str(project_file), "name": "fnt_ui",
+                "family": "Arial", "size": 16,
+            })
+            assert not font.is_error
+            inspected_font = await client.call_tool("inspect_font", {
+                "project_file": str(project_file), "name": "fnt_ui",
+            })
+            assert not inspected_font.is_error
+            assert json.loads(inspected_font.content[0].text)["family"] == "Arial"
             created = await client.call_tool(
                 "create_object", {"project_file": str(project_file), "name": "obj_empty"}
             )

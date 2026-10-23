@@ -18,6 +18,7 @@ from typing import Any
 from PIL import Image
 
 from .events import event_description, event_identity, event_spec
+from .fonts import font_family, font_metadata, font_ranges, font_size
 from .metadata import (
     _append_yy_array,
     _append_yy_array_source,
@@ -591,6 +592,101 @@ class GameMakerProject:
             raise ValueError(f"Script GML file not found: {name}")
         _write_gml(source, code)
         return {"name": name, "path": str(source.relative_to(self.root)).replace("\\", "/")}
+
+    def inspect_font(self, name: str) -> dict[str, Any]:
+        """Inspect one font's source settings and glyph regeneration state."""
+        reference, data = self._typed_resource_data(name, "GMFont")
+        path = self._inside_project(reference["path"])
+        return {
+            "name": name, "family": data.get("fontName"), "size": data.get("size"),
+            "bold": data.get("bold"), "italic": data.get("italic"),
+            "anti_alias": data.get("AntiAlias"), "ranges": data.get("ranges", []),
+            "texture_group": (data.get("textureGroupId") or {}).get("name"),
+            "glyph_count": len(data.get("glyphs", {})),
+            "cached_atlas_exists": (path.parent / f"{name}.png").is_file(),
+            "regeneration_requested": data.get("regenerateBitmap", False),
+        }
+
+    def create_font(self, name: str, family: str, size: float) -> dict[str, Any]:
+        """Create a font resource using an installed font family."""
+        family = font_family(family)
+        size = font_size(size)
+        directory = self._new_resource_directory(name, "fonts")
+        relative_path = f"fonts/{name}/{name}.yy"
+        with _creating_directory(directory):
+            _write_yy(directory / f"{name}.yy", font_metadata(name, family, size))
+            _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
+        return {"name": name, "path": relative_path, "family": family,
+                "size": size, "regeneration_requested": True}
+
+    def _editable_font(self, name: str) -> tuple[Path, dict[str, Any]]:
+        reference, data = self._typed_resource_data(name, "GMFont")
+        if not data.get("canGenerateBitmap", True):
+            raise ValueError(f"Font cannot regenerate its bitmap: {name}")
+        return self._inside_project(reference["path"]), data
+
+    def set_font_family(self, name: str, family: str) -> dict[str, Any]:
+        """Choose an installed family for an existing font."""
+        family = font_family(family)
+        path, data = self._editable_font(name)
+        data["fontName"] = family
+        data["regenerateBitmap"] = True
+        _write_yy(path, data)
+        return {"name": name, "family": family, "regeneration_requested": True}
+
+    def set_font_size(self, name: str, size: float) -> dict[str, Any]:
+        """Set one font's point size."""
+        size = font_size(size)
+        path, data = self._editable_font(name)
+        data["size"] = size
+        data["regenerateBitmap"] = True
+        _write_yy(path, data)
+        return {"name": name, "size": size, "regeneration_requested": True}
+
+    def set_font_style(self, name: str, bold: bool, italic: bool) -> dict[str, Any]:
+        """Set one font's bold and italic style."""
+        if type(bold) is not bool or type(italic) is not bool:
+            raise ValueError("Bold and italic must be booleans")
+        path, data = self._editable_font(name)
+        data["bold"], data["italic"] = bold, italic
+        data["styleName"] = "Bold Italic" if bold and italic else "Bold" if bold else "Italic" if italic else "Regular"
+        data["regenerateBitmap"] = True
+        _write_yy(path, data)
+        return {"name": name, "bold": bold, "italic": italic,
+                "regeneration_requested": True}
+
+    def set_font_antialiasing(self, name: str, enabled: bool) -> dict[str, Any]:
+        """Enable or disable anti-aliasing for one font."""
+        if type(enabled) is not bool:
+            raise ValueError("Enabled must be a boolean")
+        path, data = self._editable_font(name)
+        data["AntiAlias"] = int(enabled)
+        data["regenerateBitmap"] = True
+        _write_yy(path, data)
+        return {"name": name, "enabled": enabled, "regeneration_requested": True}
+
+    def set_font_character_ranges(
+        self, name: str, ranges: list[dict[str, int]],
+    ) -> dict[str, Any]:
+        """Replace the Unicode ranges rendered into one font."""
+        ranges = font_ranges(ranges)
+        path, data = self._editable_font(name)
+        data["ranges"] = ranges
+        data["regenerateBitmap"] = True
+        _write_yy(path, data)
+        return {"name": name, "ranges": ranges, "regeneration_requested": True}
+
+    def set_font_texture_group(self, name: str, group_name: str) -> dict[str, str]:
+        """Assign one font to an existing texture group."""
+        project = read_yy(self.file)
+        matches = [group for group in project.get("TextureGroups", [])
+                   if group.get("name") == group_name]
+        if len(matches) != 1:
+            raise ValueError(f"Texture group not found or ambiguous: {group_name}")
+        path, data = self._editable_font(name)
+        data["textureGroupId"] = {"name": group_name, "path": f"texturegroups/{group_name}"}
+        _write_yy(path, data)
+        return {"name": name, "texture_group": group_name}
 
     def create_object(self, name: str) -> dict[str, str]:
         """Create an empty object; sprite and events are assigned separately."""

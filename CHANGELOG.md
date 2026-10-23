@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added focused font creation, inspection, family, size, style, anti-aliasing, Unicode range, and texture-group tools.
 - Added explicit room size, camera view, viewport, and camera-follow inspection and editing tools.
 - Added sprite graphics on room asset layers with focused placement, transform, layer move, and removal tools.
 - Added focused room layer creation, inspection, depth, visibility, and empty-layer deletion tools, plus instance removal, scaling, rotation, and layer moves.

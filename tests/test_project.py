@@ -939,6 +939,72 @@ def test_room_camera_and_viewport_settings(tmp_path):
         project.set_room_camera_view("Room1", 0, 0, 0, 640, 360)
 
 
+def test_font_creation_and_focused_edits(tmp_path):
+    project_file = make_project(tmp_path)
+    data = read_yy(project_file)
+    data["TextureGroups"] = [
+        {"name": "Default"}, {"name": "Interface"},
+    ]
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    project = GameMakerProject(project_file)
+
+    created = project.create_font("fnt_ui", "  Arial  ", 16)
+    assert created["path"] == "fonts/fnt_ui/fnt_ui.yy"
+    assert project.list_resources("GMFont")[0]["name"] == "fnt_ui"
+    metadata = project.get_resource("fnt_ui")["metadata"]
+    assert metadata["resourceType"] == "GMFont"
+    assert metadata["fontName"] == "Arial"
+    assert metadata["ranges"] == [
+        {"lower": 32, "upper": 127}, {"lower": 9647, "upper": 9647},
+    ]
+    assert metadata["glyphs"] == {}
+    assert project.inspect_font("fnt_ui")["regeneration_requested"] is True
+    assert project.inspect_font("fnt_ui")["cached_atlas_exists"] is False
+
+    project.set_font_family("fnt_ui", "Courier New")
+    project.set_font_size("fnt_ui", 18.5)
+    project.set_font_style("fnt_ui", True, False)
+    project.set_font_antialiasing("fnt_ui", False)
+    project.set_font_character_ranges("fnt_ui", [
+        {"lower": 9647, "upper": 9647}, {"lower": 32, "upper": 126},
+    ])
+    project.set_font_texture_group("fnt_ui", "Interface")
+    inspected = project.inspect_font("fnt_ui")
+    assert inspected["family"] == "Courier New"
+    assert inspected["size"] == 18.5
+    assert inspected["bold"] is True and inspected["italic"] is False
+    assert inspected["anti_alias"] == 0
+    assert inspected["ranges"][0] == {"lower": 32, "upper": 126}
+    assert inspected["texture_group"] == "Interface"
+    assert read_yy(tmp_path / "fonts/fnt_ui/fnt_ui.yy")["styleName"] == "Bold"
+
+    font_file = tmp_path / "fonts/fnt_ui/fnt_ui.yy"
+    original = font_file.read_bytes()
+    with pytest.raises(ValueError, match="already exists"):
+        project.create_font("fnt_ui", "Arial", 12)
+    with pytest.raises(ValueError, match="Font family"):
+        project.set_font_family("fnt_ui", " ")
+    with pytest.raises(ValueError, match="Font size"):
+        project.set_font_size("fnt_ui", float("nan"))
+    with pytest.raises(ValueError, match="booleans"):
+        project.set_font_style("fnt_ui", 1, False)
+    with pytest.raises(ValueError, match="Unicode"):
+        project.set_font_character_ranges("fnt_ui", [{"lower": 0xD800, "upper": 0xD800}])
+    with pytest.raises(ValueError, match="overlap"):
+        project.set_font_character_ranges("fnt_ui", [
+            {"lower": 32, "upper": 70}, {"lower": 70, "upper": 100},
+        ])
+    with pytest.raises(ValueError, match="Texture group"):
+        project.set_font_texture_group("fnt_ui", "Missing")
+    assert font_file.read_bytes() == original
+
+    metadata = read_yy(font_file)
+    metadata["canGenerateBitmap"] = False
+    font_file.write_text(json.dumps(metadata), encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot regenerate"):
+        project.set_font_size("fnt_ui", 20)
+
+
 def test_array_appends_stage_all_edits_before_writing(tmp_path):
     path = tmp_path / "demo.yyp"
     path.write_bytes(b'\xef\xbb\xbf{"resources":[],"RoomOrderNodes":[]}')

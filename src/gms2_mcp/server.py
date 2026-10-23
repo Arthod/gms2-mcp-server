@@ -133,6 +133,56 @@ def create_script(project_file: str, name: str) -> dict:
     return GameMakerProject(project_file).create_script(name)
 
 
+@server.tool(annotations=READ_ONLY)
+def inspect_font(project_file: str, name: str) -> dict:
+    """Inspect font family, size, style, ranges, and bitmap regeneration state."""
+    return GameMakerProject(project_file).inspect_font(name)
+
+
+@server.tool(annotations=WRITE)
+def create_font(project_file: str, name: str, family: str, size: float) -> dict:
+    """Create a GameMaker font using an installed font family."""
+    return GameMakerProject(project_file).create_font(name, family, size)
+
+
+@server.tool(annotations=REPLACE)
+def set_font_family(project_file: str, name: str, family: str) -> dict:
+    """Change a font's installed family and request bitmap regeneration."""
+    return GameMakerProject(project_file).set_font_family(name, family)
+
+
+@server.tool(annotations=REPLACE)
+def set_font_size(project_file: str, name: str, size: float) -> dict:
+    """Change a font's point size and request bitmap regeneration."""
+    return GameMakerProject(project_file).set_font_size(name, size)
+
+
+@server.tool(annotations=REPLACE)
+def set_font_style(project_file: str, name: str, bold: bool, italic: bool) -> dict:
+    """Set bold and italic for a font and request bitmap regeneration."""
+    return GameMakerProject(project_file).set_font_style(name, bold, italic)
+
+
+@server.tool(annotations=REPLACE)
+def set_font_antialiasing(project_file: str, name: str, enabled: bool) -> dict:
+    """Set font anti-aliasing and request bitmap regeneration."""
+    return GameMakerProject(project_file).set_font_antialiasing(name, enabled)
+
+
+@server.tool(annotations=REPLACE)
+def set_font_character_ranges(
+    project_file: str, name: str, ranges: list[dict[str, int]],
+) -> dict:
+    """Replace a font's Unicode ranges and request bitmap regeneration."""
+    return GameMakerProject(project_file).set_font_character_ranges(name, ranges)
+
+
+@server.tool(annotations=REPLACE)
+def set_font_texture_group(project_file: str, name: str, group_name: str) -> dict:
+    """Assign a font to an existing texture group."""
+    return GameMakerProject(project_file).set_font_texture_group(name, group_name)
+
+
 @server.tool(annotations=REPLACE)
 def set_script_code(project_file: str, name: str, code: str) -> dict:
     """Replace reusable GML code in an existing script asset."""

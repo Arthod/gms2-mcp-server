@@ -41,11 +41,13 @@ Every tool takes `project_file`, the absolute path to an existing `.yyp` file. G
 
 The server does not decide game mechanics or generate art. An MCP client can use these tools to implement those choices in a project.
 
+`validate_project` returns issues with a stable `code`, the owning `resource`, the metadata `path`, and a `message`. Broken references also include `field` to locate the exact link. It checks room order, instance creation order, object sprites and collision targets, room instances, placed sprites, backgrounds, and camera follow targets. It does not parse GML or replace an IDE build.
+
 ## Tool catalog
 
 | Area | Tools | What they do |
 | --- | --- | --- |
-| Project inspection | `list_resources`, `get_resource`, `validate_project` | Read resource metadata and check linked files. |
+| Project inspection | `list_resources`, `get_resource`, `validate_project` | Read resource metadata and check linked files and resource references. |
 | Build diagnostics | `compile_project` | Compile with an explicitly selected local Igor runtime and return structured errors plus build output. It does not launch the game. |
 | GML | `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch` | Read code or replace exact snippets; batch edits support a dry run. |
 | Scripts and objects | `create_script`, `set_script_code`, `create_object`, `set_object_sprite`, `list_object_events`, `create_object_event`, `set_object_event_code`, `remove_object_event` | Build scripts and objects one step at a time. List, add, edit, or remove supported events independently. |

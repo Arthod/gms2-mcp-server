@@ -48,7 +48,7 @@ def list_resources(project_file: str, resource_type: str | None = None) -> list[
 
 @project_tool(annotations=READ_ONLY)
 def validate_project(project_file: str) -> dict[str, Any]:
-    """Find missing resource metadata and inconsistent sprite PNG files."""
+    """Find broken resource links, malformed metadata, and sprite PNG errors."""
     return GameMakerProject(project_file).validate_project()
 
 

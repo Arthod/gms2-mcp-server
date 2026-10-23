@@ -9,7 +9,7 @@ import re
 import shutil
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -179,44 +179,79 @@ class GameMakerProject:
         return sorted(result, key=lambda item: (item["type"], item["name"]))
 
     def validate_project(self) -> dict[str, Any]:
-        """Report missing linked files and inconsistent sprite images."""
+        """Report broken resource links, metadata shapes, and sprite images."""
         issues: list[dict[str, str]] = []
-        references = list(self._resource_references())
+        project = read_yy(self.file)
+        entries = project.get("resources", [])
+        if not isinstance(entries, list):
+            return {"resources": 0, "sprites": 0, "issues": [{
+                "code": "invalid_metadata_shape", "resource": self.file.stem,
+                "path": self.file.name, "field": "resources",
+                "message": "Project resources must be an array",
+            }]}
+        references = [entry.get("id", entry) if isinstance(entry, dict) else entry
+                      for entry in entries]
         seen: set[str] = set()
+        loaded: dict[str, tuple[str, str, dict[str, Any]]] = {}
         sprites = 0
         for reference in references:
-            name, relative = reference.get("name"), reference.get("path")
+            name = reference.get("name") if isinstance(reference, dict) else None
+            relative = reference.get("path") if isinstance(reference, dict) else None
             if not isinstance(name, str) or not isinstance(relative, str):
                 issues.append({"resource": str(name), "path": str(relative),
+                               "code": "invalid_resource_reference",
                                "message": "Invalid resource reference"})
                 continue
             if name in seen:
-                issues.append({"resource": name, "path": relative,
+                issues.append({"code": "duplicate_resource_name", "resource": name, "path": relative,
                                "message": "Duplicate resource name"})
             seen.add(name)
             try:
                 path = self._inside_project(relative)
                 metadata = read_yy(path)
             except ValueError as exc:
-                issues.append({"resource": name, "path": relative,
+                issues.append({"code": "unreadable_resource_metadata", "resource": name, "path": relative,
                                "message": str(exc)})
                 continue
             if metadata.get("name") != name:
-                issues.append({"resource": name, "path": relative,
+                issues.append({"code": "resource_name_mismatch", "resource": name, "path": relative,
                                "message": "Metadata name differs from project reference"})
             kind = metadata.get("resourceType")
+            if not isinstance(kind, str):
+                issues.append({"code": "invalid_metadata_shape", "resource": name,
+                               "path": relative, "field": "resourceType",
+                               "message": "Resource type must be a string"})
+                continue
+            loaded.setdefault(name, (relative, kind, metadata))
             if kind == "GMScript":
                 source = path.with_suffix(".gml")
                 if not source.is_file():
-                    issues.append({"resource": name, "path": str(source.relative_to(self.root)),
+                    issues.append({"code": "missing_script_source", "resource": name,
+                                   "path": str(source.relative_to(self.root)),
                                    "message": "Missing script GML file"})
             if kind == "GMObject":
-                for event in metadata.get("eventList", []):
+                events = metadata.get("eventList", [])
+                if not isinstance(events, list):
+                    issues.append({"code": "invalid_metadata_shape", "resource": name,
+                                   "path": relative, "field": "eventList",
+                                   "message": "Object eventList must be an array"})
+                    events = []
+                for index, event in enumerate(events):
+                    if not isinstance(event, dict):
+                        issues.append({"code": "invalid_metadata_shape", "resource": name,
+                                       "path": relative, "field": f"eventList[{index}]",
+                                       "message": "Object event must be an object"})
+                        continue
+                    if type(event.get("eventType")) is not int or type(event.get("eventNum")) is not int:
+                        issues.append({"code": "invalid_metadata_shape", "resource": name,
+                                       "path": relative, "field": f"eventList[{index}]",
+                                       "message": "Object event needs numeric eventType and eventNum"})
+                        continue
                     filename = event_description(event)["filename"]
                     if filename:
                         source = path.parent / filename
                         if not source.is_file():
-                            issues.append({"resource": name,
+                            issues.append({"code": "missing_event_source", "resource": name,
                                            "path": str(source.relative_to(self.root)),
                                            "message": "Missing object event GML file"})
             if kind != "GMSprite":
@@ -226,17 +261,17 @@ class GameMakerProject:
             layers = metadata.get("layers", [])
             frames = metadata.get("frames", [])
             if not isinstance(frames, list) or not frames:
-                issues.append({"resource": name, "path": relative,
+                issues.append({"code": "invalid_sprite_frames", "resource": name, "path": relative,
                                "message": "Sprite has no valid frame list"})
                 continue
             if not isinstance(layers, list) or not layers:
-                issues.append({"resource": name, "path": relative,
+                issues.append({"code": "invalid_sprite_layers", "resource": name, "path": relative,
                                "message": "Sprite has no valid layer list"})
                 continue
             for frame in frames:
                 frame_id = frame.get("name") if isinstance(frame, dict) else None
                 if not isinstance(frame_id, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", frame_id):
-                    issues.append({"resource": name, "path": relative,
+                    issues.append({"code": "invalid_sprite_frame_id", "resource": name, "path": relative,
                                    "message": "Invalid sprite frame identifier"})
                     continue
                 images = [path.parent / f"{frame_id}.png"]
@@ -245,19 +280,174 @@ class GameMakerProject:
                     if isinstance(layer_id, str) and re.fullmatch(r"[0-9a-fA-F-]{36}", layer_id):
                         images.append(path.parent / "layers" / frame_id / f"{layer_id}.png")
                     else:
-                        issues.append({"resource": name, "path": relative,
+                        issues.append({"code": "invalid_sprite_layer_id", "resource": name,
+                                       "path": relative,
                                        "message": "Invalid sprite layer identifier"})
                 for image in images:
                     try:
                         actual = png_size(image)
                     except (OSError, ValueError) as exc:
-                        issues.append({"resource": name, "path": str(image.relative_to(self.root)),
+                        issues.append({"code": "unreadable_sprite_image", "resource": name,
+                                       "path": str(image.relative_to(self.root)),
                                        "message": str(exc)})
                         continue
                     if actual != size:
-                        issues.append({"resource": name, "path": str(image.relative_to(self.root)),
+                        issues.append({"code": "sprite_size_mismatch", "resource": name,
+                                       "path": str(image.relative_to(self.root)),
                                        "message": f"PNG size {actual} differs from metadata {size}"})
+        self._validate_resource_graph(project, loaded, issues)
         return {"resources": len(references), "sprites": sprites, "issues": issues}
+
+    def _validate_resource_graph(
+        self, project: dict[str, Any],
+        loaded: dict[str, tuple[str, str, dict[str, Any]]],
+        issues: list[dict[str, str]],
+    ) -> None:
+        """Check references between the resource types this server edits."""
+        def issue(code: str, owner: str, path: str, field: str, message: str) -> None:
+            issues.append({"code": code, "resource": owner, "path": path,
+                           "field": field, "message": message})
+
+        def check_ref(owner: str, path: str, field: str, value: Any, kind: str) -> None:
+            if not isinstance(value, dict) or not isinstance(value.get("name"), str) \
+                    or not isinstance(value.get("path"), str):
+                issue("invalid_resource_reference", owner, path, field,
+                      f"Expected a {kind} reference with name and path")
+                return
+            target_name, target_path = value["name"], value["path"]
+            target = loaded.get(target_name)
+            if target is None:
+                issue("missing_resource_reference", owner, path, field,
+                      f"Referenced {kind} {target_name!r} is missing or unreadable")
+            elif target[1] != kind:
+                issue("resource_type_mismatch", owner, path, field,
+                      f"Referenced {target_name!r} is {target[1]}, expected {kind}")
+            elif target_path != target[0]:
+                issue("resource_path_mismatch", owner, path, field,
+                      f"Referenced {target_name!r} uses {target_path!r}, expected {target[0]!r}")
+
+        room_names = {name for name, (_, kind, _) in loaded.items() if kind == "GMRoom"}
+        order = project.get("RoomOrderNodes", [])
+        if not isinstance(order, list):
+            issue("invalid_metadata_shape", self.file.stem, self.file.name,
+                  "RoomOrderNodes", "RoomOrderNodes must be an array")
+            order = []
+        ordered: set[str] = set()
+        for index, node in enumerate(order):
+            field = f"RoomOrderNodes[{index}].roomId"
+            room_id = node.get("roomId") if isinstance(node, dict) else None
+            check_ref(self.file.stem, self.file.name, field, room_id, "GMRoom")
+            if isinstance(room_id, dict) and isinstance(room_id.get("name"), str):
+                if room_id["name"] in ordered:
+                    issue("duplicate_room_order", self.file.stem, self.file.name,
+                          field, f"Room {room_id['name']!r} appears more than once")
+                ordered.add(room_id["name"])
+        for name in sorted(room_names - ordered):
+            issue("room_missing_from_order", name, self.file.name, "RoomOrderNodes",
+                  f"Room {name!r} is absent from RoomOrderNodes")
+
+        for name, (path, kind, metadata) in loaded.items():
+            if kind == "GMObject":
+                for field, target_kind in (("spriteId", "GMSprite"),
+                                           ("spriteMaskId", "GMSprite"),
+                                           ("parentObjectId", "GMObject")):
+                    if metadata.get(field) is not None:
+                        check_ref(name, path, field, metadata[field], target_kind)
+                events = metadata.get("eventList", [])
+                for index, event in enumerate(events if isinstance(events, list) else []):
+                    if isinstance(event, dict) and event.get("eventType") == 4:
+                        check_ref(name, path, f"eventList[{index}].collisionObjectId",
+                                  event.get("collisionObjectId"), "GMObject")
+            elif kind == "GMRoom":
+                self._validate_room_graph(name, path, metadata, check_ref, issue)
+
+    @staticmethod
+    def _validate_room_graph(
+        name: str, path: str, room: dict[str, Any],
+        check_ref: Callable[[str, str, str, Any, str], None],
+        issue: Callable[[str, str, str, str, str], None],
+    ) -> None:
+        instances: set[str] = set()
+
+        def walk(layers: Any, prefix: str) -> None:
+            if not isinstance(layers, list):
+                issue("invalid_metadata_shape", name, path, prefix, "Room layers must be an array")
+                return
+            for index, layer in enumerate(layers):
+                field = f"{prefix}[{index}]"
+                if not isinstance(layer, dict):
+                    issue("invalid_metadata_shape", name, path, field, "Room layer must be an object")
+                    continue
+                kind = layer.get("resourceType")
+                if kind == "GMRInstanceLayer":
+                    items = layer.get("instances", [])
+                    if not isinstance(items, list):
+                        issue("invalid_metadata_shape", name, path, field + ".instances",
+                              "Layer instances must be an array")
+                        items = []
+                    for item_index, instance in enumerate(items):
+                        item_field = f"{field}.instances[{item_index}]"
+                        if not isinstance(instance, dict):
+                            issue("invalid_metadata_shape", name, path, item_field,
+                                  "Room instance must be an object")
+                            continue
+                        if isinstance(instance.get("name"), str):
+                            instances.add(instance["name"])
+                        check_ref(name, path, item_field + ".objectId",
+                                  instance.get("objectId"), "GMObject")
+                elif kind == "GMRBackgroundLayer" and layer.get("spriteId") is not None:
+                    check_ref(name, path, field + ".spriteId", layer["spriteId"], "GMSprite")
+                elif kind == "GMRAssetLayer":
+                    assets = layer.get("assets", [])
+                    if not isinstance(assets, list):
+                        issue("invalid_metadata_shape", name, path, field + ".assets",
+                              "Layer assets must be an array")
+                        assets = []
+                    for asset_index, asset in enumerate(assets):
+                        asset_field = f"{field}.assets[{asset_index}]"
+                        if not isinstance(asset, dict):
+                            issue("invalid_metadata_shape", name, path, asset_field,
+                                  "Room asset must be an object")
+                        elif asset.get("resourceType") == "GMRSpriteGraphic":
+                            check_ref(name, path, asset_field + ".spriteId",
+                                      asset.get("spriteId"), "GMSprite")
+                walk(layer.get("layers", []), field + ".layers")
+
+        walk(room.get("layers", []), "layers")
+        order = room.get("instanceCreationOrder", [])
+        if not isinstance(order, list):
+            issue("invalid_metadata_shape", name, path, "instanceCreationOrder",
+                  "Instance creation order must be an array")
+        else:
+            ordered: set[str] = set()
+            for index, entry in enumerate(order):
+                field = f"instanceCreationOrder[{index}]"
+                if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                    issue("invalid_metadata_shape", name, path, field,
+                          "Creation-order entry must have an instance name")
+                    continue
+                instance_name = entry["name"]
+                if instance_name in ordered:
+                    issue("duplicate_instance_order", name, path, field,
+                          f"Instance {instance_name!r} appears more than once")
+                elif instance_name not in instances:
+                    issue("stale_instance_order", name, path, field,
+                          f"Instance {instance_name!r} is absent from room layers")
+                ordered.add(instance_name)
+            for instance_name in sorted(instances - ordered):
+                issue("instance_missing_from_order", name, path, "instanceCreationOrder",
+                      f"Instance {instance_name!r} is absent from creation order")
+        views = room.get("views", [])
+        if not isinstance(views, list):
+            issue("invalid_metadata_shape", name, path, "views", "Room views must be an array")
+        else:
+            for index, view in enumerate(views):
+                if not isinstance(view, dict):
+                    issue("invalid_metadata_shape", name, path, f"views[{index}]",
+                          "Room view must be an object")
+                elif view.get("objectId") is not None:
+                    check_ref(name, path, f"views[{index}].objectId",
+                              view["objectId"], "GMObject")
 
     def get_resource(self, name: str) -> dict[str, Any]:
         """Get the .yy metadata for exactly one named resource."""

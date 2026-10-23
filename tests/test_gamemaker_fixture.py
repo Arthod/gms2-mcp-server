@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -58,6 +59,84 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
 
 def test_edit_families_on_gamemaker_fixture(tmp_path: Path) -> None:
     _edited_fixture(tmp_path)
+
+
+def test_validation_finds_broken_resource_links(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    project.create_object_event("obj_marker", "Collision", collision_object="obj_marker")
+    object_file = project.root / "objects/obj_marker/obj_marker.yy"
+    obj = read_yy(object_file)
+    obj["spriteId"] = {"name": "missing_sprite", "path": "sprites/missing_sprite/missing_sprite.yy"}
+    obj["spriteMaskId"] = {"name": "spr_marker", "path": "sprites/old/old.yy"}
+    obj["eventList"][1]["collisionObjectId"] = {
+        "name": "missing_object", "path": "objects/missing_object/missing_object.yy",
+    }
+    object_file.write_text(json.dumps(obj), encoding="utf-8")
+
+    room_file = project.root / "rooms/rm_fixture/rm_fixture.yy"
+    room = read_yy(room_file)
+    room["layers"][0]["instances"][0]["objectId"] = {
+        "name": "spr_marker", "path": "sprites/spr_marker/spr_marker.yy",
+    }
+    room["layers"][1]["spriteId"] = {
+        "name": "obj_marker", "path": "objects/obj_marker/obj_marker.yy",
+    }
+    room["layers"][2]["assets"][0]["spriteId"] = {
+        "name": "spr_marker", "path": "sprites/old/old.yy",
+    }
+    room["views"][0]["objectId"] = {
+        "name": "missing_object", "path": "objects/missing_object/missing_object.yy",
+    }
+    room["instanceCreationOrder"] = [{"name": "ghost"}, {"name": "ghost"}]
+    room_file.write_text(json.dumps(room), encoding="utf-8")
+
+    yyp = read_yy(project.file)
+    yyp["RoomOrderNodes"] = [yyp["RoomOrderNodes"][0]] * 2
+    project.file.write_text(json.dumps(yyp), encoding="utf-8")
+
+    issues = project.validate_project()["issues"]
+    found = {(item["code"], item.get("field")) for item in issues}
+    assert ("missing_resource_reference", "spriteId") in found
+    assert ("resource_path_mismatch", "spriteMaskId") in found
+    assert ("missing_resource_reference", "eventList[1].collisionObjectId") in found
+    assert ("resource_type_mismatch", "layers[0].instances[0].objectId") in found
+    assert ("resource_type_mismatch", "layers[1].spriteId") in found
+    assert ("resource_path_mismatch", "layers[2].assets[0].spriteId") in found
+    assert ("missing_resource_reference", "views[0].objectId") in found
+    assert ("duplicate_room_order", "RoomOrderNodes[1].roomId") in found
+    assert ("room_missing_from_order", "RoomOrderNodes") in found
+    assert ("stale_instance_order", "instanceCreationOrder[0]") in found
+    assert ("duplicate_instance_order", "instanceCreationOrder[1]") in found
+    assert ("instance_missing_from_order", "instanceCreationOrder") in found
+
+
+def test_validation_reports_malformed_metadata_without_crashing(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    object_file = project.root / "objects/obj_marker/obj_marker.yy"
+    obj = read_yy(object_file)
+    obj["eventList"] = 42
+    object_file.write_text(json.dumps(obj), encoding="utf-8")
+    room_file = project.root / "rooms/rm_fixture/rm_fixture.yy"
+    room = read_yy(room_file)
+    room["layers"] = {"unexpected": "object"}
+    room["views"] = "not an array"
+    room_file.write_text(json.dumps(room), encoding="utf-8")
+    yyp = read_yy(project.file)
+    yyp["RoomOrderNodes"] = "not an array"
+    project.file.write_text(json.dumps(yyp), encoding="utf-8")
+
+    issues = project.validate_project()["issues"]
+    fields = {item["field"] for item in issues if item.get("code") == "invalid_metadata_shape"}
+    assert {"eventList", "layers", "views", "RoomOrderNodes"} <= fields
+
+    obj["eventList"] = [{"eventType": [], "eventNum": 0}]
+    object_file.write_text(json.dumps(obj), encoding="utf-8")
+    assert any(item.get("field") == "eventList[0]"
+               for item in project.validate_project()["issues"])
+
+    yyp["resources"] = "not an array"
+    project.file.write_text(json.dumps(yyp), encoding="utf-8")
+    assert project.validate_project()["issues"][0]["field"] == "resources"
 
 
 def test_igor_compiles_edited_gamemaker_fixture(tmp_path: Path) -> None:

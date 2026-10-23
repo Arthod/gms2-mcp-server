@@ -23,8 +23,11 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(tools.tools) == 93
-            assert len(discovered) == 93
+            assert len(tools.tools) == 91
+            assert len(discovered) == 91
+            assert {"read_gml_batch", "create_sprites_from_regions"}.isdisjoint(discovered)
+            assert "expected_revision" in discovered["rename_resources"].input_schema["required"]
+            assert "dry_run" not in discovered["rename_resources"].input_schema["properties"]
             assert all(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool.name)
                        and tool.description and tool.annotations and tool.output_schema
                        for tool in tools.tools)
@@ -97,7 +100,7 @@ def test_list_resources_over_mcp(tmp_path):
             assert json.loads(compiled.content[0].text)["status"] == "success"
             for sprite_tool in (
                 "create_sprite", "create_sprite_from_sheet",
-                "create_sprite_from_region", "create_sprites_from_regions",
+                "create_sprite_from_region",
             ):
                 assert "fps" in discovered[sprite_tool].input_schema["required"]
             result = await client.call_tool(

@@ -148,9 +148,6 @@ def test_lists_and_reads_resources(tmp_path):
     assert project.list_resources("GMSprite") == []
     assert project.get_resource("obj_player")["metadata"]["note"] == "comma,} in string"
     assert project.read_gml("objects/obj_player/Create_0.gml") == "speed = 4;\n"
-    assert project.read_gml_batch(["objects/obj_player/Create_0.gml"]) == {
-        "objects/obj_player/Create_0.gml": "speed = 4;\n"
-    }
 
 
 def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
@@ -184,12 +181,9 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
                and edit["after"] == "objects/obj_bout_fighter/Create_0.gml"
                and "spr_item_open_helm" in edit["diff"]
                for edit in details["edits"])
-    preview = project.rename_resources(names, dry_run=True)
-    assert preview["resources"] == 2 and preview["dry_run"] is True
-    assert preview["edits"] == details["edits"]
     assert source.exists()
     result = project.rename_resources(names, expected_revision=details["revision"])
-    assert result["resources"] == 2 and result["dry_run"] is False
+    assert result["resources"] == 2
     assert result["edits"] == details["edits"]
     assert not (tmp_path / "objects/obj_player").exists()
     assert not (tmp_path / "sprites/spr_item_1").exists()
@@ -208,7 +202,7 @@ def test_rename_resources_rejects_collisions_without_changes(tmp_path):
     with pytest.raises(ValueError, match="already exists"):
         project.preview_resource_renames({"obj_player": "obj_rival"})
     with pytest.raises(ValueError, match="already exists"):
-        project.rename_resources({"obj_player": "obj_rival"})
+        project.rename_resources({"obj_player": "obj_rival"}, expected_revision="unused")
     with pytest.raises(ValueError, match="Resource not found"):
         project.find_resource_references("obj_missing")
     assert (tmp_path / "demo.yyp").read_bytes() == original
@@ -667,76 +661,6 @@ def test_create_sprite_from_region_crops_atlas(tmp_path):
         assert cropped.getpixel((0, 0)) == (0, 0, 255, 255)
     with pytest.raises(ValueError, match="within the source"):
         project.create_sprite_from_region("spr_bad", str(source), 7, 0, 4, 4, fps=8)
-
-
-def test_create_sprites_from_regions_validates_before_import(tmp_path):
-    from PIL import Image
-
-    project = GameMakerProject(make_project(tmp_path))
-    source = tmp_path / "atlas.png"
-    image = Image.new("RGBA", (8, 4), "red")
-    image.paste("blue", (4, 0, 8, 4))
-    image.save(source)
-    regions = [
-        {"name": "spr_red", "left": 0, "top": 0, "width": 4, "height": 4},
-        {"name": "spr_blue", "left": 4, "top": 0, "width": 4, "height": 4},
-    ]
-    result = project.create_sprites_from_regions(str(source), regions, fps=8)
-    assert [sprite["name"] for sprite in result["sprites"]] == ["spr_red", "spr_blue"]
-    with Image.open(next((tmp_path / "sprites/spr_blue").glob("*.png"))) as cropped:
-        assert cropped.getpixel((0, 0)) == (0, 0, 255, 255)
-
-    custom = [{"name": "spr_pivot", "left": 0, "top": 0,
-               "width": 4, "height": 4}]
-    project.create_sprites_from_regions(str(source), custom, fps=8)
-    project.set_sprite_origin("spr_pivot", 1, 3)
-    sprite = project.get_resource("spr_pivot")["metadata"]
-    assert sprite["origin"] == 9
-    assert (sprite["sequence"]["xorigin"], sprite["sequence"]["yorigin"]) == (1, 3)
-
-    invalid_origin = [{"name": "spr_invalid_origin", "left": 0, "top": 0,
-                       "width": 4, "height": 4, "origin_x": 1}]
-    with pytest.raises(ValueError, match="only name"):
-        project.create_sprites_from_regions(str(source), invalid_origin, fps=8)
-    assert not (tmp_path / "sprites/spr_invalid_origin").exists()
-
-    invalid = [
-        {"name": "spr_new", "left": 0, "top": 0, "width": 4, "height": 4},
-        {"name": "spr_bad", "left": 7, "top": 0, "width": 4, "height": 4},
-    ]
-    with pytest.raises(ValueError, match="within the source"):
-        project.create_sprites_from_regions(str(source), invalid, fps=8)
-    assert not (tmp_path / "sprites/spr_new").exists()
-    with pytest.raises(ValueError, match="Target dimensions"):
-        project.create_sprites_from_regions(
-            str(source), [invalid[0]], fps=8, target_width=0, target_height=64
-        )
-    assert not (tmp_path / "sprites/spr_new").exists()
-
-
-def test_create_sprites_from_regions_rolls_back_partial_import(tmp_path, monkeypatch):
-    from PIL import Image
-
-    project_file = make_project(tmp_path)
-    project = GameMakerProject(project_file)
-    source = tmp_path / "atlas.png"
-    Image.new("RGBA", (8, 4), "red").save(source)
-    original = dict(read_yy(project_file))
-    create = project.create_sprite
-
-    def fail_second(name, *args, **kwargs):
-        if name == "spr_second":
-            raise OSError("simulated import failure")
-        return create(name, *args, **kwargs)
-
-    monkeypatch.setattr(project, "create_sprite", fail_second)
-    with pytest.raises(OSError, match="simulated"):
-        project.create_sprites_from_regions(str(source), [
-            {"name": "spr_first", "left": 0, "top": 0, "width": 4, "height": 4},
-            {"name": "spr_second", "left": 4, "top": 0, "width": 4, "height": 4},
-        ], fps=8)
-    assert read_yy(project_file) == original
-    assert not (tmp_path / "sprites/spr_first").exists()
 
 
 def test_create_script(tmp_path):

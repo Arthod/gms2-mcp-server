@@ -118,13 +118,10 @@ def replace_included_file(
 
 @project_tool(annotations=REPLACE)
 def rename_resources(
-    project_file: str, renames: dict[str, str], dry_run: bool = False,
-    expected_revision: str | None = None,
+    project_file: str, renames: dict[str, str], expected_revision: str,
 ) -> dict[str, Any]:
     """Rename resources; pass preview's revision to reject intervening project edits."""
-    return GameMakerProject(project_file).rename_resources(
-        renames, dry_run, expected_revision
-    )
+    return GameMakerProject(project_file).rename_resources(renames, expected_revision)
 
 
 @project_tool(annotations=READ_ONLY)
@@ -252,12 +249,6 @@ def set_sprite_origin(project_file: str, name: str, x: int, y: int) -> dict[str,
 def read_gml(project_file: str, relative_path: str) -> str:
     """Read a .gml source file in a GameMaker project."""
     return GameMakerProject(project_file).read_gml(relative_path)
-
-
-@project_tool(annotations=READ_ONLY)
-def read_gml_batch(project_file: str, relative_paths: list[str]) -> dict[str, str]:
-    """Read several GML files in one call, keyed by project-relative path."""
-    return GameMakerProject(project_file).read_gml_batch(relative_paths)
 
 
 @project_tool(annotations=REPLACE)
@@ -571,18 +562,6 @@ def create_sprite_from_region(
     return GameMakerProject(project_file).create_sprite_from_region(
         name, image_path, left, top, width, height, fps,
         target_width, target_height, trim_transparent,
-    )
-
-
-@project_tool(annotations=EXTERNAL_WRITE)
-def create_sprites_from_regions(
-    project_file: str, image_path: str, regions: list[dict], fps: float,
-    target_width: int | None = None, target_height: int | None = None,
-    trim_transparent: bool = False,
-) -> dict[str, Any]:
-    """Import named atlas rectangles as centered sprites with explicit FPS."""
-    return GameMakerProject(project_file).create_sprites_from_regions(
-        image_path, regions, fps, target_width, target_height, trim_transparent,
     )
 
 

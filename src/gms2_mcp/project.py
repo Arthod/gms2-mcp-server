@@ -772,13 +772,10 @@ class GameMakerProject:
         _, _, _, _, result = self._plan_resource_renames(renames)
         return result
 
-    def rename_resources(self, renames: dict[str, str], dry_run: bool = False,
-                         expected_revision: str | None = None) -> dict:
+    def rename_resources(self, renames: dict[str, str], expected_revision: str) -> dict:
         """Rename sprites and objects using the same plan exposed by preview."""
         moves, changes, expected, scanned, result = self._plan_resource_renames(renames)
-        if dry_run:
-            return {**result, "dry_run": True}
-        if expected_revision is not None and expected_revision != result["revision"]:
+        if expected_revision != result["revision"]:
             raise ValueError("Project changed since the rename preview; preview it again")
         _check_unchanged(scanned)
         moved_dirs: list[tuple[Path, Path]] = []
@@ -798,7 +795,7 @@ class GameMakerProject:
             for old_dir, new_dir in reversed(moved_dirs):
                 new_dir.rename(old_dir)
             raise
-        return {**result, "dry_run": False}
+        return result
 
     def _plan_resource_deletion(self, name: str) -> _DeletionPlan:
         """Stage project-list edits and find conservative text references."""
@@ -1071,10 +1068,6 @@ class GameMakerProject:
     def read_gml(self, relative_path: str) -> str:
         """Read a GML file within the project."""
         return self._gml_file(relative_path).read_text(encoding="utf-8-sig")
-
-    def read_gml_batch(self, relative_paths: list[str]) -> dict[str, str]:
-        """Read related GML files with one project lookup."""
-        return {path: self.read_gml(path) for path in relative_paths}
 
     def replace_gml(self, relative_path: str, old: str, new: str) -> dict[str, str]:
         """Replace one exact GML snippet, preserving its surrounding formatting."""
@@ -1438,61 +1431,6 @@ class GameMakerProject:
                 name, [str(frame)], fps, target_width=target_width,
                 target_height=target_height, trim_transparent=trim_transparent,
             )
-
-    def create_sprites_from_regions(
-        self, image_path: str, regions: list[dict[str, Any]], fps: float,
-        target_width: int | None = None, target_height: int | None = None,
-        trim_transparent: bool = False,
-    ) -> dict[str, Any]:
-        """Import named atlas regions as independent sprites in one operation."""
-        if not regions:
-            raise ValueError("At least one sprite region is required")
-        source = Path(image_path).expanduser().resolve()
-        source_width, source_height = png_size(source)
-        _sprite_import_dimensions(
-            [], source_width, source_height, False, target_width, target_height
-        )
-        names: set[str] = set()
-        for region in regions:
-            required = {"name", "left", "top", "width", "height"}
-            if not isinstance(region, dict) or set(region) != required:
-                raise ValueError("Each region needs only name, left, top, width, and height")
-            name = region["name"]
-            if not isinstance(name, str) or name in names:
-                raise ValueError("Sprite region names must be unique strings")
-            self._new_resource_directory(name, "sprites")
-            names.add(name)
-            left, top = region["left"], region["top"]
-            width, height = region["width"], region["height"]
-            if any(type(value) is not int for value in (left, top, width, height)):
-                raise ValueError("Sprite region coordinates must be integers")
-            if (left < 0 or top < 0 or width < 1 or height < 1
-                    or left + width > source_width or top + height > source_height):
-                raise ValueError("Sprite region must fit within the source PNG")
-        imported = []
-        with tempfile.TemporaryDirectory() as temporary, Image.open(source) as image:
-            try:
-                for index, region in enumerate(regions):
-                    frame = Path(temporary) / f"region_{index}.png"
-                    left, top = region["left"], region["top"]
-                    image.crop((left, top, left + region["width"],
-                                top + region["height"])).save(frame)
-                    sprite = self.create_sprite(
-                        region["name"], [str(frame)], fps, target_width=target_width,
-                        target_height=target_height, trim_transparent=trim_transparent,
-                    )
-                    imported.append(sprite)
-            except Exception:
-                if imported:
-                    project = read_yy(self.file)
-                    created = {sprite["name"] for sprite in imported}
-                    project["resources"] = [entry for entry in project["resources"]
-                                            if entry.get("id", entry).get("name") not in created]
-                    _write_yy(self.file, project)
-                    for sprite in imported:
-                        shutil.rmtree(self._inside_project(sprite["path"]).parent)
-                raise
-        return {"sprites": imported}
 
     def replace_sprite_frames(
         self, name: str, image_paths: list[str],

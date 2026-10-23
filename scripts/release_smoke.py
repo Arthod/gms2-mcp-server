@@ -20,9 +20,10 @@ async def check_server(command: Path, project_file: Path) -> None:
     async with Client(StdioServerParameters(command=str(command), env=env)) as client:
         tools = await client.list_tools()
         names = {tool.name for tool in tools.tools}
-        assert len(names) >= 81, f"Expected at least 81 MCP tools, found {len(names)}"
+        assert len(names) >= 87, f"Expected at least 87 MCP tools, found {len(names)}"
         assert {"validate_project", "get_resource", "compile_project",
-                "create_sound", "inspect_sound", "replace_sound_file"} <= names
+                "create_sound", "inspect_sound", "replace_sound_file",
+                "create_tileset", "read_tile_region", "write_tile_region"} <= names
 
         source = project_file.with_name("tone.wav")
         with wave.open(str(source), "wb") as audio:

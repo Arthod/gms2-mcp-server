@@ -45,6 +45,10 @@ from .sprites import (
     png_size,
     sprite_metadata,
 )
+from .tilemaps import (
+    MAX_TILE_CELLS, TILE_INDEX_MASK, decode_tiles, encode_tiles,
+    tile_rectangle, tileset_metadata,
+)
 
 
 @dataclass
@@ -117,6 +121,21 @@ def _room_sprite_element(room: dict, name: str) -> tuple[dict, dict]:
     if len(matches) != 1:
         raise ValueError(f"Sprite element not found or ambiguous: {name}")
     return matches[0]
+
+
+def _tile_layer(room: dict, name: str) -> tuple[dict, int, int, list[int]]:
+    layer = _room_layer(room, name, "GMRTileLayer")[1]
+    if layer.get("inheritLayerSettings"):
+        raise ValueError(f"Tile layer inherits its settings: {name}")
+    width, height, cells = decode_tiles(layer.get("tiles"))
+    return layer, width, height, cells
+
+
+def _tile_set_name(layer: dict) -> str:
+    reference = layer.get("tilesetId")
+    if not isinstance(reference, dict) or not isinstance(reference.get("name"), str):
+        raise ValueError(f"Tile layer has no valid tileset reference: {layer.get('name')}")
+    return reference["name"]
 
 
 def _event_metadata(event_type: int, event_num: int) -> dict[str, Any]:
@@ -401,6 +420,8 @@ class GameMakerProject:
                                   event.get("collisionObjectId"), "GMObject")
             elif kind == "GMRoom":
                 self._validate_room_graph(name, path, metadata, check_ref, issue)
+            elif kind == "GMTileSet":
+                check_ref(name, path, "spriteId", metadata.get("spriteId"), "GMSprite")
 
     @staticmethod
     def _validate_room_graph(
@@ -452,6 +473,13 @@ class GameMakerProject:
                         elif asset.get("resourceType") == "GMRSpriteGraphic":
                             check_ref(name, path, asset_field + ".spriteId",
                                       asset.get("spriteId"), "GMSprite")
+                elif kind == "GMRTileLayer":
+                    check_ref(name, path, field + ".tilesetId",
+                              layer.get("tilesetId"), "GMTileSet")
+                    try:
+                        decode_tiles(layer.get("tiles"))
+                    except ValueError as exc:
+                        issue("invalid_tile_data", name, path, field + ".tiles", str(exc))
                 walk(layer.get("layers", []), field + ".layers")
 
         walk(room.get("layers", []), "layers")
@@ -1577,6 +1605,145 @@ class GameMakerProject:
             for _, layer, parent in _room_layers(room.get("layers", []))
         ]
 
+    def inspect_tileset(self, name: str) -> dict[str, Any]:
+        """Inspect a tile set's source sprite and cell geometry."""
+        reference, data = self._typed_resource_data(name, "GMTileSet")
+        sprite = data.get("spriteId")
+        if not isinstance(sprite, dict) or not isinstance(sprite.get("name"), str):
+            raise ValueError(f"Tile set has no source sprite: {name}")
+        source = self._typed_resource(sprite["name"], "GMSprite")
+        if source["path"] != sprite.get("path"):
+            raise ValueError(f"Tile set sprite path mismatch: {name}")
+        return {"name": name, "path": reference["path"], "sprite": sprite["name"],
+                "tile_width": data.get("tileWidth"), "tile_height": data.get("tileHeight"),
+                "columns": data.get("out_columns"), "tile_count": data.get("tile_count"),
+                "x_offset": data.get("tilexoff"), "y_offset": data.get("tileyoff"),
+                "horizontal_separation": data.get("tilehsep"),
+                "vertical_separation": data.get("tilevsep")}
+
+    def create_tileset(
+        self, name: str, sprite_name: str, tile_width: int, tile_height: int,
+    ) -> dict[str, Any]:
+        """Create a plain tileset from a grid-aligned sprite."""
+        sprite, source = self._typed_resource_data(sprite_name, "GMSprite")
+        if len(source.get("frames", [])) != 1:
+            raise ValueError("Tile set source sprite must have exactly one frame")
+        metadata = tileset_metadata(name, sprite_name, sprite["path"],
+                                    source["width"], source["height"],
+                                    tile_width, tile_height)
+        metadata["textureGroupId"] = source.get("textureGroupId", metadata["textureGroupId"])
+        directory = self._new_resource_directory(name, "tilesets")
+        relative = f"tilesets/{name}/{name}.yy"
+        with _creating_directory(directory):
+            _write_yy(directory / f"{name}.yy", metadata)
+            _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative}})
+        return {"name": name, "path": relative, "sprite": sprite_name,
+                "columns": metadata["out_columns"], "tile_count": metadata["tile_count"]}
+
+    def create_tile_layer(
+        self, room_name: str, layer_name: str, tileset_name: str,
+        depth: int, width: int, height: int, parent_layer: str | None = None,
+    ) -> dict[str, Any]:
+        """Create an empty tile map layer with explicit dimensions in cells."""
+        _resource_name(layer_name)
+        if type(depth) is not int or not -16000 <= depth <= 16000:
+            raise ValueError("Layer depth must be an integer from -16000 to 16000")
+        if (type(width) is not int or type(height) is not int or width <= 0 or height <= 0
+                or width * height > MAX_TILE_CELLS):
+            raise ValueError("Tile map must contain between 1 and 262144 cells")
+        tileset = self._typed_resource(tileset_name, "GMTileSet")
+        path, room = self._room(room_name)
+        if any(layer.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))):
+            raise ValueError(f"Room layer already exists: {layer_name}")
+        if any(item.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))
+               for item in layer.get("instances", [])):
+            raise ValueError(f"Layer name conflicts with an instance: {layer_name}")
+        layer = {
+            "$GMRTileLayer": "", "%Name": layer_name,
+            "depth": depth, "effectEnabled": True, "effectType": None,
+            "gridX": 32, "gridY": 32, "hierarchyFrozen": False,
+            "inheritLayerDepth": False, "inheritLayerSettings": False,
+            "inheritSubLayers": True, "inheritVisibility": True,
+            "layers": [], "name": layer_name, "properties": [],
+            "resourceType": "GMRTileLayer", "resourceVersion": "2.0",
+            "tiles": encode_tiles(width, height, [0] * (width * height)),
+            "tilesetId": {"name": tileset_name, "path": tileset["path"]},
+            "userdefinedDepth": True, "visible": True,
+            "x": 0, "y": 0,
+        }
+        container = room.setdefault("layers", [])
+        if parent_layer is not None:
+            container = _room_layer(room, parent_layer)[1].setdefault("layers", [])
+        container.append(layer)
+        _write_yy(path, room)
+        return {"room": room_name, "layer": layer_name,
+                "tileset": tileset_name, "width": width, "height": height,
+                "parent": parent_layer}
+
+    def read_tile_region(
+        self, room_name: str, layer_name: str, x: int, y: int, width: int, height: int,
+    ) -> dict[str, Any]:
+        """Read a bounded rectangle of raw tile data values."""
+        _, room = self._room(room_name)
+        layer, columns, rows, cells = _tile_layer(room, layer_name)
+        if (type(width) is not int or type(height) is not int or width <= 0 or height <= 0
+                or width * height > 4096):
+            raise ValueError("Tile region must contain between 1 and 4096 cells")
+        tile_rectangle(x, y, [[0] * width for _ in range(height)], columns, rows)
+        values = [cells[(y + row) * columns + x:(y + row) * columns + x + width]
+                  for row in range(height)]
+        return {"room": room_name, "layer": layer_name,
+                "tileset": _tile_set_name(layer), "x": x, "y": y,
+                "width": width, "height": height, "values": values}
+
+    def preview_tile_region(
+        self, room_name: str, layer_name: str, x: int, y: int,
+        values: list[list[int]],
+    ) -> dict[str, Any]:
+        """Preview exact cell changes and capture the room revision."""
+        path, room = self._room(room_name)
+        layer, columns, rows, cells = _tile_layer(room, layer_name)
+        tile_rectangle(x, y, values, columns, rows)
+        tileset_name = _tile_set_name(layer)
+        tileset = self._typed_resource_data(tileset_name, "GMTileSet")[1]
+        count = tileset.get("tile_count")
+        if type(count) is not int or count <= 0 or any(
+            value & TILE_INDEX_MASK >= count for row in values for value in row
+        ):
+            raise ValueError("Tile value uses an index outside the tile set")
+        changes = []
+        for row_index, row in enumerate(values):
+            for column_index, value in enumerate(row):
+                cell_x, cell_y = x + column_index, y + row_index
+                before = cells[cell_y * columns + cell_x]
+                if before != value:
+                    changes.append({"x": cell_x, "y": cell_y,
+                                    "before": before, "after": value})
+        return {"room": room_name, "layer": layer_name, "tileset": tileset_name,
+                "changes": changes, "revision": _revision({path: room.original}, self.root)}
+
+    def write_tile_region(
+        self, room_name: str, layer_name: str, x: int, y: int,
+        values: list[list[int]], expected_revision: str,
+    ) -> dict[str, Any]:
+        """Apply a previewed rectangle only if the room is unchanged."""
+        preview = self.preview_tile_region(room_name, layer_name, x, y, values)
+        if preview["revision"] != expected_revision:
+            raise ValueError("Room changed since tile edit preview")
+        if not preview["changes"]:
+            return {"room": room_name, "layer": layer_name, "changed": 0}
+        path, room = self._room(room_name)
+        layer, columns, rows, cells = _tile_layer(room, layer_name)
+        if _revision({path: room.original}, self.root) != expected_revision:
+            raise ValueError("Room changed since tile edit preview")
+        for row_index, row in enumerate(values):
+            start = (y + row_index) * columns + x
+            cells[start:start + len(row)] = row
+        layer["tiles"] = encode_tiles(columns, rows, cells)
+        _write_yy(path, room)
+        return {"room": room_name, "layer": layer_name,
+                "changed": len(preview["changes"])}
+
     def create_room_layer(
         self, room_name: str, layer_name: str, layer_type: str,
         depth: int, parent_layer: str | None = None,
@@ -1628,11 +1795,14 @@ class GameMakerProject:
         """Delete a layer only when it has no content or child layers."""
         path, room = self._room(room_name)
         container, layer = _room_layer(room, layer_name)
+        tiles = layer.get("tiles")
+        if tiles is not None and any(decode_tiles(tiles)[2]):
+            raise ValueError(f"Room layer is not empty: {layer_name}")
         if (layer.get("layers") or layer.get("instances") or layer.get("spriteId")
-                or layer.get("tiles") or layer.get("assets") or layer.get("properties")):
+                or layer.get("assets") or layer.get("properties")):
             raise ValueError(f"Room layer is not empty: {layer_name}")
         if layer.get("resourceType") not in {
-            "GMRInstanceLayer", "GMRBackgroundLayer", "GMRAssetLayer",
+            "GMRInstanceLayer", "GMRBackgroundLayer", "GMRAssetLayer", "GMRTileLayer",
         }:
             raise ValueError(f"Unsupported room layer type: {layer_name}")
         container.remove(layer)
@@ -1702,7 +1872,7 @@ class GameMakerProject:
             raise ValueError("Inherited rooms cannot be used as templates")
         for _, layer, _ in _room_layers(template.get("layers", [])):
             if layer.get("resourceType") not in {
-                "GMRInstanceLayer", "GMRBackgroundLayer", "GMRAssetLayer",
+                "GMRInstanceLayer", "GMRBackgroundLayer", "GMRAssetLayer", "GMRTileLayer",
             }:
                 raise ValueError("Template room contains an unsupported layer type")
         template["instanceCreationOrder"] = []
@@ -1711,6 +1881,9 @@ class GameMakerProject:
                 layer["instances"] = []
             elif layer["resourceType"] == "GMRAssetLayer":
                 layer["assets"] = []
+            elif layer["resourceType"] == "GMRTileLayer":
+                width, height, _ = decode_tiles(layer["tiles"])
+                layer["tiles"] = encode_tiles(width, height, [0] * (width * height))
             else:
                 layer["spriteId"] = None
 

@@ -29,6 +29,7 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     Image.new("RGBA", (16, 16), (220, 80, 60, 255)).save(frame)
     project.create_sprite("spr_marker", [str(frame)], 1)
     assert project.replace_sprite_frames("spr_marker", [str(frame)])["cleanup_pending"] == []
+    project.create_tileset("ts_fixture", "spr_marker", 8, 8)
     project.create_object("obj_marker")
     project.set_object_sprite("obj_marker", "spr_marker")
     project.create_object_event("obj_marker", "Create")
@@ -52,6 +53,10 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     project.set_start_room("rm_fixture")
     project.set_room_size("rm_fixture", 640, 480)
     project.create_room_layer("rm_fixture", "Decor", "asset", -100)
+    project.create_tile_layer("rm_fixture", "Ground", "ts_fixture", 100, 4, 4)
+    plan = project.preview_tile_region("rm_fixture", "Ground", 1, 1, [[1, 2], [3, 0]])
+    project.write_tile_region("rm_fixture", "Ground", 1, 1,
+                              [[1, 2], [3, 0]], plan["revision"])
     project.place_sprite_element("rm_fixture", "spr_marker", "Decor", 80, 90)
     instance = project.place_instance("rm_fixture", "obj_marker", "Instances", 200, 160)
     project.move_instance("rm_fixture", instance["name"], 210, 165)

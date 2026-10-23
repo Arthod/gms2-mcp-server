@@ -136,6 +136,67 @@ def inspect_sprite(project_file: str, name: str) -> dict[str, Any]:
     return GameMakerProject(project_file).inspect_sprite(name)
 
 
+@project_tool(annotations=READ_ONLY)
+def inspect_tileset(project_file: str, name: str) -> dict[str, Any]:
+    """Inspect a tile set's source sprite, cell dimensions, and tile count."""
+    return GameMakerProject(project_file).inspect_tileset(name)
+
+
+@project_tool(annotations=WRITE)
+def create_tileset(
+    project_file: str, name: str, sprite_name: str, tile_width: int, tile_height: int,
+) -> dict[str, Any]:
+    """Create a plain tile set from one grid-aligned sprite frame."""
+    return GameMakerProject(project_file).create_tileset(
+        name, sprite_name, tile_width, tile_height
+    )
+
+
+@project_tool(annotations=WRITE)
+def create_tile_layer(
+    project_file: str, room_name: str, layer_name: str,
+    tileset_name: str, depth: int, width: int, height: int,
+    parent_layer: str | None = None,
+) -> dict[str, Any]:
+    """Create an empty tile map layer with explicit cell dimensions."""
+    return GameMakerProject(project_file).create_tile_layer(
+        room_name, layer_name, tileset_name, depth, width, height, parent_layer
+    )
+
+
+@project_tool(annotations=READ_ONLY)
+def read_tile_region(
+    project_file: str, room_name: str, layer_name: str,
+    x: int, y: int, width: int, height: int,
+) -> dict[str, Any]:
+    """Read up to 4096 raw tile cells from a room layer."""
+    return GameMakerProject(project_file).read_tile_region(
+        room_name, layer_name, x, y, width, height
+    )
+
+
+@project_tool(annotations=READ_ONLY)
+def preview_tile_region(
+    project_file: str, room_name: str, layer_name: str,
+    x: int, y: int, values: list[list[int]],
+) -> dict[str, Any]:
+    """Preview a bounded tile rectangle and return its room revision."""
+    return GameMakerProject(project_file).preview_tile_region(
+        room_name, layer_name, x, y, values
+    )
+
+
+@project_tool(annotations=SET)
+def write_tile_region(
+    project_file: str, room_name: str, layer_name: str,
+    x: int, y: int, values: list[list[int]], expected_revision: str,
+) -> dict[str, Any]:
+    """Write a previewed tile rectangle if the room revision still matches."""
+    return GameMakerProject(project_file).write_tile_region(
+        room_name, layer_name, x, y, values, expected_revision
+    )
+
+
 @project_tool(annotations=SET)
 def set_sprite_origin(project_file: str, name: str, x: int, y: int) -> dict[str, Any]:
     """Set a sprite's origin in native pixel coordinates, such as its map-pin tip."""

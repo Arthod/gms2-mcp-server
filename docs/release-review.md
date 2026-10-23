@@ -16,7 +16,7 @@ The source currently carries no game-specific runtime behavior. Sprite metadata 
 
 To add a real Windows compile to that test, set `GMS2_IGOR_PATH`, `GMS2_RUNTIME_PATH`, and `GMS2_USER_FOLDER` to your local Igor executable, its containing runtime root, and your logged-in GameMaker user folder, then run `python -m pytest tests/test_gamemaker_fixture.py -q`. The compiler check is skipped when those paths are not supplied.
 
-On this workstation, runtime 2024.13.1.242 loaded both this fixture and an unrelated existing project, then Igor failed internally with `System.Reflection.TargetParameterCountException: Parameter count mismatch` before reporting GML diagnostics. Runtime 2024.6.1.208 rejected both projects as a newer project format (`IncludedFiles expected`). Neither attempt confirms a successful compile or IDE open. Keep the version gate open until a compatible local Igor installation completes the compile and a human verifies IDE opening.
+The installed 2024.13.1.242 Igor does not list `Windows Compile` among its commands. Calling it caused `System.Reflection.TargetParameterCountException`; the server now uses `Windows PackageZip` in temporary storage instead. This reaches the asset compiler, but the logged-in account on this workstation returned `Reason Code - 0000002A` and `Permission Error : Unable to obtain permission to execute`. Runtime 2024.6.1.208 rejects this newer project format (`IncludedFiles expected`). Neither attempt confirms a successful compile or IDE open. Keep the version gate open until GameMaker's account permissions allow the package build and a human verifies IDE opening.
 
 ## Gates before stable release
 

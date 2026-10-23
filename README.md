@@ -84,7 +84,7 @@ For example, create `Mouse` event 53 for a global left press, or create `Collisi
 
 ### Compile a project
 
-GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settings/Building_via_Command_Line.htm) documents Igor's `Windows Compile` command. Supply the `.yyp` file, `Igor.exe`, the matching runtime directory, and exactly one GameMaker account folder (`user_folder`) or licence file (`license_file`). The IDE must have been signed in at least once. For example:
+GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settings/Building_via_Command_Line.htm) documents Igor's Windows build commands. `compile_project` uses `Windows PackageZip` because installed runtimes may not provide the documented `Windows Compile` command. Supply the `.yyp` file, `Igor.exe`, the matching runtime directory, and exactly one GameMaker account folder (`user_folder`) or licence file (`license_file`). The IDE must have been signed in at least once. For example:
 
 ```json
 {
@@ -95,7 +95,7 @@ GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settin
 }
 ```
 
-`compile_project` reports `status` (`success`, `failed`, or `timeout`), Igor's `exit_code`, parsed `diagnostics` with source and line when available, and the last 64 KB of `output`. It detects compiler errors even if Igor exits with code zero. Build files are created in a temporary directory and removed afterward. The timeout defaults to 300 seconds and can be set from 1 to 900 seconds. This tool currently supports local Windows builds only.
+`compile_project` reports `status` (`success`, `failed`, or `timeout`), Igor's `exit_code`, parsed `diagnostics` with source and line when available, and the last 64 KB of `output`. It detects compiler errors even if Igor exits with code zero. The ZIP and other build files are created in a temporary directory and removed afterward; the game is not launched. Packaging requires the GameMaker account to have permission for the Windows target. The timeout defaults to 300 seconds and can be set from 1 to 900 seconds. This tool currently supports local Windows builds only.
 
 ## Safety and compatibility
 

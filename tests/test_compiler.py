@@ -26,7 +26,9 @@ def test_compile_uses_explicit_paths_and_reports_success(paths):
     def fake_run(args, working_dir, log_path, timeout_seconds):
         assert args == [
             str(igor), f"/uf={user}", f"/rp={runtime}", f"/project={project}",
-            args[4], args[5], "--", "Windows", "Compile",
+            f"/cache={working_dir / 'cache'}", f"/temp={working_dir / 'temp'}",
+            f"/of={working_dir / 'game'}", f"/tf={working_dir / 'game.zip'}",
+            "--", "Windows", "PackageZip",
         ]
         assert working_dir.name.startswith("gms2-compile-")
         assert timeout_seconds == 300
@@ -121,4 +123,22 @@ def test_compile_parses_project_format_error(paths):
     assert result["diagnostics"] == [{
         "source": "C:/work/demo.yyp", "line": 54, "column": 3,
         "severity": "error", "message": "IncludedFiles expected.",
+    }]
+
+
+def test_compile_reports_gamemaker_permission_error(paths):
+    project, igor, runtime, user = paths
+
+    def fake_run(args, working_dir, log_path, timeout_seconds):
+        log_path.write_bytes(
+            b"Reason Code - 0000002A\n"
+            b"Permission Error : Unable to obtain permission to execute\n"
+        )
+        return 1, False
+
+    with patch("gms2_mcp.compiler._run_igor", side_effect=fake_run):
+        result = compile_project(str(project), str(igor), str(runtime), str(user))
+    assert result["diagnostics"] == [{
+        "source": "Permission Error", "message": "Unable to obtain permission to execute",
+        "severity": "error",
     }]

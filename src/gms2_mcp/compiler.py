@@ -23,12 +23,14 @@ _FILE_ERROR = re.compile(
     re.IGNORECASE,
 )
 _GENERAL_ERROR = re.compile(r"^(?P<severity>error|warning)\s*[:!]\s*(?P<message>.+)$", re.IGNORECASE)
+_PERMISSION_ERROR = re.compile(r"^(?P<source>Permission Error)\s*:\s*(?P<message>.+)$", re.IGNORECASE)
 _EXCEPTION = re.compile(r"^Unhandled exception\.\s*(?P<message>.+)$", re.IGNORECASE)
 _OUTPUT_LIMIT = 64_000
 
 
 def _diagnostic(line: str) -> dict | None:
-    for pattern in (_SOURCE_ERROR, _GMSC_ERROR, _FILE_ERROR, _GENERAL_ERROR, _EXCEPTION):
+    for pattern in (_SOURCE_ERROR, _GMSC_ERROR, _FILE_ERROR, _GENERAL_ERROR,
+                    _PERMISSION_ERROR, _EXCEPTION):
         match = pattern.match(line)
         if match:
             fields = {key: int(value) if key in {"line", "column"} else value
@@ -90,7 +92,7 @@ def compile_project(
     license_file: str | None = None,
     timeout_seconds: int = 300,
 ) -> dict:
-    """Run Igor's Windows Compile command without launching the game."""
+    """Build a temporary Windows package with Igor without launching the game."""
     project = Path(project_file).resolve()
     igor = Path(igor_path).resolve()
     runtime = Path(runtime_path).resolve()
@@ -122,7 +124,8 @@ def compile_project(
         args = [
             str(igor), f"/{'uf' if user_folder else 'lf'}={credential}",
             f"/rp={runtime}", f"/project={project}", f"/cache={cache}",
-            f"/temp={temp}", "--", "Windows", "Compile",
+            f"/temp={temp}", f"/of={scratch_path / 'game'}",
+            f"/tf={scratch_path / 'game.zip'}", "--", "Windows", "PackageZip",
         ]
         exit_code, timed_out = _run_igor(args, scratch_path, log_path, timeout_seconds)
         diagnostics, output, output_truncated = _read_output(log_path)

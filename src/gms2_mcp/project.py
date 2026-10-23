@@ -42,6 +42,7 @@ from .metadata import (
 )
 from .sounds import PLAYBACK_MODES, sound_filename, sound_info, sound_metadata, sound_source
 from .sprites import (
+    _check_pixel_budget,
     _cleanup_sprite_frames,
     _scaled_sprite_geometry,
     _sprite_import_dimensions,
@@ -396,7 +397,11 @@ class GameMakerProject:
                 for image in images:
                     try:
                         actual = png_size(image)
-                    except (OSError, ValueError) as exc:
+                        with Image.open(image) as decoded:
+                            if decoded.format != "PNG":
+                                raise ValueError("Image is not a PNG")
+                            decoded.load()
+                    except (OSError, ValueError, SyntaxError) as exc:
                         issues.append({"code": "unreadable_sprite_image", "resource": name,
                                        "path": str(image.relative_to(self.root)),
                                        "message": str(exc)})
@@ -499,6 +504,8 @@ class GameMakerProject:
         issue: Callable[[str, str, str, str, str], None],
     ) -> None:
         instances: set[str] = set()
+        sprite_elements: set[str] = set()
+        layer_names: set[str] = set()
 
         def walk(layers: Any, prefix: str) -> None:
             if not isinstance(layers, list):
@@ -509,6 +516,12 @@ class GameMakerProject:
                 if not isinstance(layer, dict):
                     issue("invalid_metadata_shape", name, path, field, "Room layer must be an object")
                     continue
+                layer_name = layer.get("name")
+                if isinstance(layer_name, str):
+                    if layer_name in layer_names:
+                        issue("duplicate_room_layer_name", name, path, field + ".name",
+                              f"Room layer {layer_name!r} appears more than once")
+                    layer_names.add(layer_name)
                 kind = layer.get("resourceType")
                 if kind == "GMRInstanceLayer":
                     items = layer.get("instances", [])
@@ -523,7 +536,12 @@ class GameMakerProject:
                                   "Room instance must be an object")
                             continue
                         if isinstance(instance.get("name"), str):
-                            instances.add(instance["name"])
+                            instance_name = instance["name"]
+                            if instance_name in instances:
+                                issue("duplicate_room_instance_name", name, path,
+                                      item_field + ".name",
+                                      f"Room instance {instance_name!r} appears more than once")
+                            instances.add(instance_name)
                         check_ref(name, path, item_field + ".objectId",
                                   instance.get("objectId"), "GMObject")
                 elif kind == "GMRBackgroundLayer" and layer.get("spriteId") is not None:
@@ -540,6 +558,13 @@ class GameMakerProject:
                             issue("invalid_metadata_shape", name, path, asset_field,
                                   "Room asset must be an object")
                         elif asset.get("resourceType") == "GMRSpriteGraphic":
+                            element_name = asset.get("name")
+                            if isinstance(element_name, str):
+                                if element_name in sprite_elements:
+                                    issue("duplicate_room_sprite_name", name, path,
+                                          asset_field + ".name",
+                                          f"Room sprite {element_name!r} appears more than once")
+                                sprite_elements.add(element_name)
                             check_ref(name, path, asset_field + ".spriteId",
                                       asset.get("spriteId"), "GMSprite")
                 elif kind == "GMRTileLayer":
@@ -1433,6 +1458,8 @@ class GameMakerProject:
             raise ValueError("A sprite sheet needs 1 to 32 grid cells")
         source = Path(image_path).expanduser().resolve()
         width, height = png_size(source)
+        if width % columns or height % rows:
+            raise ValueError("Sprite sheet dimensions must divide evenly into grid cells")
         cell_width, cell_height = width // columns, height // rows
         if cell_width < 1 or cell_height < 1:
             raise ValueError("Sprite sheet cells must have positive dimensions")
@@ -1440,8 +1467,8 @@ class GameMakerProject:
             frames = []
             for row in range(rows):
                 for column in range(columns):
-                    left = round((column + 0.5) * width / columns - cell_width / 2)
-                    top = round((row + 0.5) * height / rows - cell_height / 2)
+                    left = column * cell_width
+                    top = row * cell_height
                     frame_path = Path(temporary) / f"frame_{row}_{column}.png"
                     sheet.crop((left, top, left + cell_width, top + cell_height)).save(frame_path)
                     frames.append(str(frame_path))
@@ -1562,6 +1589,7 @@ class GameMakerProject:
             for value in frame_ids + layer_ids
         ):
             raise ValueError("Sprite frames or layers have invalid identifiers")
+        _check_pixel_budget(width, height, len(frame_ids) * len(layer_ids))
 
         images: dict[Path, bytes] = {}
         image_originals: dict[Path, bytes] = {}

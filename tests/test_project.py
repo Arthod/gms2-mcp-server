@@ -469,6 +469,20 @@ def test_validate_project_reports_missing_and_mismatched_sprite_files(tmp_path):
     assert len(result["issues"]) == 2
 
 
+def test_validate_project_rejects_truncated_sprite_png(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "source.png"
+    Image.new("RGBA", (4, 4), "red").save(source)
+    project.create_sprite("spr_test", [str(source)], fps=8)
+    for image in (tmp_path / "sprites/spr_test").rglob("*.png"):
+        image.write_bytes(image.read_bytes()[:24])
+
+    issues = project.validate_project()["issues"]
+    assert len([issue for issue in issues if issue["code"] == "unreadable_sprite_image"]) == 2
+
+
 def test_named_lookup_reads_only_requested_resource(tmp_path, monkeypatch):
     import gms2_mcp.project as project_module
 
@@ -1093,6 +1107,48 @@ def test_room_edits_reject_invalid_values_without_writing(tmp_path):
     assert room_file.read_bytes() == original
 
 
+def test_validate_project_reports_duplicate_room_identifiers(tmp_path):
+    from PIL import Image
+
+    project_file = make_project(tmp_path)
+    project = GameMakerProject(project_file)
+    source = tmp_path / "source.png"
+    Image.new("RGBA", (2, 2), "red").save(source)
+    project.create_sprite("spr_test", [str(source)], fps=8)
+    room_dir = tmp_path / "rooms/Room1"
+    room_dir.mkdir(parents=True)
+    reference = {"name": "obj_player", "path": "objects/obj_player/obj_player.yy"}
+    sprite = {"name": "spr_test", "path": "sprites/spr_test/spr_test.yy"}
+    room_file = room_dir / "Room1.yy"
+    room_file.write_text(json.dumps({
+        "resourceType": "GMRoom", "name": "Room1",
+        "layers": [
+            {"name": "Repeated", "resourceType": "GMRInstanceLayer",
+             "instances": [{"name": "inst_a", "objectId": reference},
+                           {"name": "inst_a", "objectId": reference}]},
+            {"name": "Repeated", "resourceType": "GMRAssetLayer", "assets": [
+                {"name": "graphic_a", "resourceType": "GMRSpriteGraphic", "spriteId": sprite},
+                {"name": "graphic_a", "resourceType": "GMRSpriteGraphic", "spriteId": sprite},
+            ]},
+        ],
+        "instanceCreationOrder": [{"name": "inst_a"}],
+    }), encoding="utf-8")
+    project_data = read_yy(project_file)
+    project_data["resources"].append({
+        "id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"},
+    })
+    project_data["RoomOrderNodes"] = [{
+        "roomId": {"name": "Room1", "path": "rooms/Room1/Room1.yy"},
+    }]
+    project_file.write_text(json.dumps(project_data), encoding="utf-8")
+
+    issues = GameMakerProject(project_file).validate_project()["issues"]
+    assert {issue["code"] for issue in issues} == {
+        "duplicate_room_layer_name", "duplicate_room_instance_name",
+        "duplicate_room_sprite_name",
+    }
+
+
 def test_room_sprite_asset_layers(tmp_path):
     project_file = make_project(tmp_path)
     room_dir = tmp_path / "rooms" / "Room1"
@@ -1606,6 +1662,29 @@ def test_sprite_import_caps_total_decoded_pixels(tmp_path, monkeypatch):
     assert not (tmp_path / "sprites/spr_huge").exists()
 
 
+def test_sprite_edits_cap_output_pixels(tmp_path, monkeypatch):
+    import gms2_mcp.sprites as sprites_module
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "small.png"
+    Image.new("RGBA", (2, 2), "red").save(source)
+    monkeypatch.setattr(sprites_module, "_MAX_DECODED_PIXELS", 16)
+    frames = [str(source), str(source)]
+    with pytest.raises(ValueError, match="decoded pixel limit"):
+        project.create_sprite("spr_large", frames, fps=8,
+                              target_width=4, target_height=4)
+    assert not (tmp_path / "sprites/spr_large").exists()
+
+    project.create_sprite("spr_small", frames, fps=8)
+    with pytest.raises(ValueError, match="decoded pixel limit"):
+        project.replace_sprite_frames("spr_small", frames,
+                                      target_width=4, target_height=4)
+    with pytest.raises(ValueError, match="decoded pixel limit"):
+        project.resize_sprite("spr_small", 4, 4)
+    assert project.get_resource("spr_small")["metadata"]["width"] == 2
+
+
 def test_replace_sprite_frames_rejects_multilayer_without_changes(tmp_path):
     import copy
     import uuid
@@ -1702,13 +1781,13 @@ def test_import_sprite_sheet_keeps_grid_order_and_source(tmp_path):
 
     project = GameMakerProject(make_project(tmp_path))
     source = tmp_path / "sheet.png"
-    sheet = Image.new("RGBA", (9, 5), (0, 0, 0, 0))
+    sheet = Image.new("RGBA", (8, 4), (0, 0, 0, 0))
     colors = [(255, 0, 0, 255), (0, 255, 0, 255),
               (0, 0, 255, 255), (255, 255, 0, 255)]
     for row in range(2):
         for column in range(2):
-            x = 0 if column == 0 else 5
-            y = 0 if row == 0 else 3
+            x = column * 4
+            y = row * 2
             sheet.paste(colors[row * 2 + column], (x, y, x + 4, y + 2))
     sheet.save(source)
 
@@ -1723,9 +1802,14 @@ def test_import_sprite_sheet_keeps_grid_order_and_source(tmp_path):
             assert image.size == (2, 2)
             assert image.getpixel((0, 0)) == colors[index]
     with Image.open(source) as original:
-        assert original.size == (9, 5)
+        assert original.size == (8, 4)
     with pytest.raises(ValueError, match="1 to 32"):
         project.create_sprite_from_sheet("spr_invalid", str(source), 33, 1, fps=8)
+
+    Image.new("RGBA", (9, 5), "red").save(source)
+    with pytest.raises(ValueError, match="divide evenly"):
+        project.create_sprite_from_sheet("spr_uneven", str(source), 2, 2, fps=8)
+    assert not (tmp_path / "sprites/spr_uneven").exists()
 
 
 def test_create_sprite_trims_shared_transparent_padding(tmp_path):

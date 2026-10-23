@@ -16,6 +16,11 @@ from .metadata import _atomic_write, _check_unchanged
 _MAX_DECODED_PIXELS = 32_000_000
 
 
+def _check_pixel_budget(width: int, height: int, frames: int) -> None:
+    if width * height * frames > _MAX_DECODED_PIXELS:
+        raise ValueError("Sprite frames exceed the 32 million decoded pixel limit")
+
+
 def png_size(path: Path) -> tuple[int, int]:
     with path.open("rb") as image:
         header = image.read(24)
@@ -121,8 +126,7 @@ def _sprite_inputs(image_paths: list[str], fps: float | None) -> tuple[list[Path
     if len(dimensions) != 1:
         raise ValueError("All sprite frames must have the same dimensions")
     width, height = dimensions.pop()
-    if width * height * len(sources) > _MAX_DECODED_PIXELS:
-        raise ValueError("Sprite frames exceed the 32 million decoded pixel limit")
+    _check_pixel_budget(width, height, len(sources))
     return sources, width, height
 
 
@@ -141,8 +145,7 @@ def _write_sprite_frames(
                     raise ValueError(f"Expected a PNG image: {source}")
                 if original.size != source_size:
                     raise ValueError(f"PNG dimensions changed while importing: {source}")
-                if original.width * original.height * len(sources) > _MAX_DECODED_PIXELS:
-                    raise ValueError("Sprite frames exceed the 32 million decoded pixel limit")
+                _check_pixel_budget(original.width, original.height, len(sources))
                 original.load()
                 if target_size is None and crop_bounds is None:
                     content = raw
@@ -229,6 +232,7 @@ def _sprite_import_dimensions(
             raise ValueError("Target dimensions must be integers from 1 to 4096")
         width, height = target_width, target_height
         target_size = (width, height)
+    _check_pixel_budget(width, height, len(sources))
     return width, height, target_size, crop_bounds
 
 

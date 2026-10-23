@@ -4,7 +4,7 @@ This document tracks the public alpha's limits and the work needed before a stab
 
 ## What the alpha covers
 
-The 87 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, tile maps, sounds, fonts, Asset Browser groups, room layers, instances, placed sprite graphics, room dimensions, camera views, and viewports. Resource deletion has a dependency preview and requires its revision at write time. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
+The 93 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, tile maps, sounds, fonts, Included Files, Asset Browser groups, room layers, instances, placed sprite graphics, room dimensions, camera views, and viewports. Resource deletion has a dependency preview and requires its revision at write time. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
 
 `validate_project` checks resource metadata, script and supported object-event source files, sprite PNG dimensions, sound source files, room order, instance creation order, and links among supported object, sprite, tileset, and room resources. It cannot parse GML, evaluate game behavior, or validate every GameMaker resource. `compile_project` runs Igor and returns its compiler diagnostics; it requires a working local GameMaker installation and does not launch the game. The server has no project-wide lock. Multi-file rollback is best effort if a filesystem failure occurs.
 
@@ -12,7 +12,7 @@ The source currently carries no game-specific runtime behavior. Sprite metadata 
 
 ## GameMaker fixture check
 
-`tests/fixtures/gamemaker_2024_13` is a minimal project-format-2 fixture based on GameMaker IDE 2024.13.1 metadata. It contains one empty room and no game assets. `tests/test_gamemaker_fixture.py` copies it to a temporary directory and exercises sprite import, object creation and events, script GML, font creation, nested Asset Browser groups, room creation and ordering, layer and instance edits, tile set and tile map creation, background assignment, and sound import. The test checks the resulting references and runs `validate_project`. It never changes the fixture itself.
+`tests/fixtures/gamemaker_2024_13` is a minimal project-format-2 fixture based on GameMaker IDE 2024.13.1 metadata. It contains one empty room and no game assets. `tests/test_gamemaker_fixture.py` copies it to a temporary directory and exercises sprite import, object creation and events, script GML, font creation, nested Asset Browser groups, room creation and ordering, layer and instance edits, tile set and tile map creation, background assignment, sound import, and Included File registration. The test checks the resulting references and runs `validate_project`. It never changes the fixture itself.
 
 To add a real Windows compile to that test, set `GMS2_IGOR_PATH`, `GMS2_RUNTIME_PATH`, and `GMS2_USER_FOLDER` to your local Igor executable, its containing runtime root, and your logged-in GameMaker user folder, then run `python -m pytest tests/test_gamemaker_fixture.py -q`. The compiler check is skipped when those paths are not supplied.
 
@@ -34,7 +34,6 @@ Add narrow read tools before writes. Keep operations general and preserve unrela
 | --- | --- | --- |
 | Other room visual assets | Room asset layers support placed sprite graphics. | Add sequence, text, and particle elements when their metadata formats are verified. |
 | Remaining object events | Collision, alarms, keyboard, mouse, Other, Draw, and async subevents are supported. | Verify Gesture and Pre Create metadata before adding their write operations. |
-| Included files | Games often ship JSON data and other files. | List, add, and replace included files with explicit paths and size limits. |
 | Resource lifecycle | Preview and guarded deletion cover unused resources. | Expand typed dependency analysis if text matching produces excessive false positives. |
 
 GameMaker format references: [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm), and [Asset Browser](https://manual.gamemaker.io/lts/en/Introduction/The_Asset_Browser.htm).

@@ -23,8 +23,8 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(tools.tools) == 87
-            assert len(discovered) == 87
+            assert len(tools.tools) == 93
+            assert len(discovered) == 93
             assert all(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool.name)
                        and tool.description and tool.annotations and tool.output_schema
                        for tool in tools.tools)
@@ -36,6 +36,8 @@ def test_list_resources_over_mcp(tmp_path):
             assert discovered["create_sound"].annotations.open_world_hint is True
             assert discovered["replace_sound_file"].annotations.destructive_hint is True
             assert discovered["inspect_tileset"].annotations.read_only_hint is True
+            assert discovered["preview_included_file_replacement"].annotations.open_world_hint is True
+            assert discovered["replace_included_file"].annotations.destructive_hint is True
             assert discovered["preview_tile_region"].annotations.read_only_hint is True
             assert discovered["write_tile_region"].annotations.destructive_hint is True
             assert discovered["set_sound_volume"].annotations.idempotent_hint is True

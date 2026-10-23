@@ -46,6 +46,10 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
         audio.writeframes(b"\0\0" * 2205)
     project.create_sound("snd_fixture", str(tone))
     project.set_sound_volume("snd_fixture", 0.5)
+    config = tmp_path / "settings.json"
+    config.write_text('{"difficulty": "normal"}', encoding="utf-8")
+    project.add_included_file("config/settings.json", str(config))
+    assert project.read_included_text("config/settings.json") == config.read_text()
     project.create_asset_group("folders/Sprites.yy", "Test Art")
     project.move_resource_to_group("spr_marker", "folders/Sprites/Test Art.yy")
 

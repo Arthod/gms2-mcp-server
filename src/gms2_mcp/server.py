@@ -15,6 +15,7 @@ from .project import GameMakerProject
 
 server = MCPServer("gms2-mcp-server")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
+EXTERNAL_READ = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=True)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 REPLACE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
 SET = ToolAnnotations(readOnlyHint=False, destructiveHint=True,
@@ -69,6 +70,50 @@ def compile_project(
 def get_resource(project_file: str, name: str) -> dict[str, Any]:
     """Get the metadata for a named GameMaker resource."""
     return GameMakerProject(project_file).get_resource(name)
+
+
+@project_tool(annotations=READ_ONLY)
+def list_included_files(project_file: str) -> list[dict[str, Any]]:
+    """List files registered under the project's datafiles directory."""
+    return GameMakerProject(project_file).list_included_files()
+
+
+@project_tool(annotations=READ_ONLY)
+def inspect_included_file(project_file: str, relative_path: str) -> dict[str, Any]:
+    """Inspect a registered Included File by its path relative to datafiles."""
+    return GameMakerProject(project_file).inspect_included_file(relative_path)
+
+
+@project_tool(annotations=READ_ONLY)
+def read_included_text(project_file: str, relative_path: str) -> str:
+    """Read up to 128 KiB of UTF-8 text from a registered Included File."""
+    return GameMakerProject(project_file).read_included_text(relative_path)
+
+
+@project_tool(annotations=EXTERNAL_WRITE)
+def add_included_file(project_file: str, relative_path: str, source_path: str) -> dict[str, Any]:
+    """Copy a source file into datafiles and register it for every build target."""
+    return GameMakerProject(project_file).add_included_file(relative_path, source_path)
+
+
+@project_tool(annotations=EXTERNAL_READ)
+def preview_included_file_replacement(
+    project_file: str, relative_path: str, source_path: str,
+) -> dict[str, Any]:
+    """Compare a registered file with a source and return a revision for replacement."""
+    return GameMakerProject(project_file).preview_included_file_replacement(
+        relative_path, source_path
+    )
+
+
+@project_tool(annotations=EXTERNAL_REPLACE)
+def replace_included_file(
+    project_file: str, relative_path: str, source_path: str, expected_revision: str,
+) -> dict[str, Any]:
+    """Replace a registered file only if its previewed revision still matches."""
+    return GameMakerProject(project_file).replace_included_file(
+        relative_path, source_path, expected_revision
+    )
 
 
 @project_tool(annotations=REPLACE)

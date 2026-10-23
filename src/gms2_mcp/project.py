@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import hashlib
 import math
 import os
 import re
@@ -19,6 +20,10 @@ from PIL import Image
 
 from .events import event_description, event_identity, event_spec
 from .fonts import font_family, font_metadata, font_ranges, font_size
+from .included_files import (
+    MAX_INCLUDED_BYTES, MAX_READ_TEXT_BYTES, included_entry, included_path, included_relative,
+    replacement_revision, source_bytes, text_diff,
+)
 from .metadata import (
     _atomic_write,
     _append_yy_array,
@@ -355,6 +360,26 @@ class GameMakerProject:
                         issues.append({"code": "sprite_size_mismatch", "resource": name,
                                        "path": str(image.relative_to(self.root)),
                                        "message": f"PNG size {actual} differs from metadata {size}"})
+        included = project.get("IncludedFiles", [])
+        if not isinstance(included, list):
+            issues.append({"code": "invalid_metadata_shape", "resource": self.file.stem,
+                           "path": self.file.name, "field": "IncludedFiles",
+                           "message": "IncludedFiles must be an array"})
+        else:
+            included_seen: set[str] = set()
+            for index, entry in enumerate(included):
+                try:
+                    relative = included_relative(entry)
+                    target = included_path(self.root, relative)
+                    if relative.casefold() in included_seen:
+                        raise ValueError("Duplicate case-insensitive Included File path")
+                    included_seen.add(relative.casefold())
+                    if not target.is_file():
+                        raise ValueError("Included File source is missing")
+                except ValueError as exc:
+                    issues.append({"code": "invalid_included_file", "resource": self.file.stem,
+                                   "path": self.file.name,
+                                   "field": f"IncludedFiles[{index}]", "message": str(exc)})
         self._validate_resource_graph(project, loaded, issues)
         return {"resources": len(references), "sprites": sprites, "issues": issues}
 
@@ -524,6 +549,124 @@ class GameMakerProject:
         if resource is None:
             raise ValueError(f"Resource not found: {name}")
         return {"path": resource["path"], "metadata": read_yy(self._inside_project(resource["path"]))}
+
+    def _included_file(self, relative_path: str) -> tuple[Path, dict[str, Any], dict[str, Any]]:
+        included_path(self.root, relative_path)
+        project = read_yy(self.file)
+        entries = project.get("IncludedFiles", [])
+        if not isinstance(entries, list):
+            raise ValueError("IncludedFiles must be an array")
+        matches = [entry for entry in entries
+                   if included_relative(entry).casefold() == relative_path.casefold()]
+        if len(matches) != 1:
+            raise ValueError(f"Included File not found or ambiguous: {relative_path}")
+        return included_path(self.root, included_relative(matches[0])), matches[0], project
+
+    def list_included_files(self) -> list[dict[str, Any]]:
+        """List registered Included Files and whether their source exists."""
+        entries = read_yy(self.file).get("IncludedFiles", [])
+        if not isinstance(entries, list):
+            raise ValueError("IncludedFiles must be an array")
+        result = []
+        for entry in entries:
+            relative = included_relative(entry)
+            target = included_path(self.root, relative)
+            exists = target.is_file()
+            result.append({"path": relative, "exists": exists,
+                           "bytes": target.stat().st_size if exists else None,
+                           "copy_to_mask": entry.get("CopyToMask")})
+        return sorted(result, key=lambda item: item["path"].casefold())
+
+    def inspect_included_file(self, relative_path: str) -> dict[str, Any]:
+        """Inspect one registered file's metadata and content fingerprint."""
+        target, entry, _ = self._included_file(relative_path)
+        digest = hashlib.sha256()
+        with target.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        return {"path": included_relative(entry), "bytes": target.stat().st_size,
+                "sha256": digest.hexdigest(),
+                "copy_to_mask": entry.get("CopyToMask")}
+
+    def read_included_text(self, relative_path: str) -> str:
+        """Read a small UTF-8 Included File without returning binary data."""
+        target, _, _ = self._included_file(relative_path)
+        if target.stat().st_size > MAX_READ_TEXT_BYTES:
+            raise ValueError("Included File text exceeds the 128 KiB read limit")
+        try:
+            content = target.read_bytes()
+            if len(content) > MAX_READ_TEXT_BYTES:
+                raise ValueError("Included File text exceeds the 128 KiB read limit")
+            return content.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"Included File is not UTF-8 text: {relative_path}") from exc
+
+    def add_included_file(self, relative_path: str, source_path: str) -> dict[str, Any]:
+        """Copy one source into datafiles and register it in the project."""
+        target = included_path(self.root, relative_path)
+        content = source_bytes(source_path)
+        project = read_yy(self.file)
+        entries = project.get("IncludedFiles", [])
+        if not isinstance(entries, list):
+            raise ValueError("IncludedFiles must be an array")
+        if any(included_relative(entry).casefold() == relative_path.casefold()
+               for entry in entries) or target.exists():
+            raise ValueError(f"Included File already exists: {relative_path}")
+        entry = included_entry(relative_path)
+        created: list[Path] = []
+        directory = target.parent
+        while not directory.exists():
+            created.append(directory)
+            directory = directory.parent
+        for folder in reversed(created):
+            folder.mkdir()
+        try:
+            _write_many(
+                {target: content, self.file: _yy_bytes({**project, "IncludedFiles": [*entries, entry]})},
+                {target: None, self.file: project.original},
+            )
+        except Exception:
+            for folder in created:
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
+            raise
+        return {"path": relative_path, "bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest()}
+
+    def preview_included_file_replacement(
+        self, relative_path: str, source_path: str,
+    ) -> dict[str, Any]:
+        """Preview exact replacement bytes and return a guarded revision."""
+        target, _, project = self._included_file(relative_path)
+        if target.stat().st_size > MAX_INCLUDED_BYTES:
+            raise ValueError("Included File exceeds the 32 MiB replacement limit")
+        before = target.read_bytes()
+        after = source_bytes(source_path)
+        return {"path": relative_path, "before_bytes": len(before),
+                "after_bytes": len(after),
+                "before_sha256": hashlib.sha256(before).hexdigest(),
+                "after_sha256": hashlib.sha256(after).hexdigest(),
+                "diff": text_diff(before, after),
+                "revision": replacement_revision(project.original, before, after)}
+
+    def replace_included_file(
+        self, relative_path: str, source_path: str, expected_revision: str,
+    ) -> dict[str, Any]:
+        """Replace only the file bytes if project, target, and source still match preview."""
+        target, _, project = self._included_file(relative_path)
+        if target.stat().st_size > MAX_INCLUDED_BYTES:
+            raise ValueError("Included File exceeds the 32 MiB replacement limit")
+        before = target.read_bytes()
+        after = source_bytes(source_path)
+        revision = replacement_revision(project.original, before, after)
+        if revision != expected_revision:
+            raise ValueError("Included File changed since replacement preview")
+        _check_unchanged({self.file: project.original})
+        _atomic_write(target, after, expected=before)
+        return {"path": relative_path, "bytes": len(after),
+                "sha256": hashlib.sha256(after).hexdigest()}
 
     def _project_text_files(self) -> Iterator[Path]:
         for directory, subdirs, filenames in os.walk(self.root):

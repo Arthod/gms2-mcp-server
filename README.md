@@ -4,6 +4,8 @@ A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server 
 
 **Status:** public alpha (`0.1.0`). The server supports a documented subset of GameMaker's project format. It is not affiliated with GameMaker or OpenAI. Use version control, inspect changes, and compile in GameMaker after editing. See [compatibility and known limits](docs/release-review.md).
 
+The [MCP protocol audit](docs/mcp-audit.md) records the checked transport, tool, error, and security behavior, along with remaining limits.
+
 ## Install
 
 Requirements: Python 3.10 or newer, a local GameMaker project, and an MCP client that can launch a stdio server.
@@ -63,7 +65,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 - `preview_resource_renames` shows the same file and directory plan used by `rename_resources`. Renaming replaces matching identifier text, including comments and string literals; inspect the preview. Dynamically constructed names need manual review.
 - `set_room_background` preserves display settings. Use `set_room_background_properties` to change stretch or colour explicitly. `place_instance` requires an instance layer; `place_sprite_element` requires an asset layer. Layers may be nested; deleting a layer requires it to be empty.
 - Room camera tools use view indexes 0–7. Enabling viewports and making an individual viewport visible are separate edits. Camera view coordinates describe the room area seen; viewport coordinates describe where it appears in the window. Inherited settings must be changed in the parent room.
-- Tool annotations describe read and write effects to MCP clients. They do not restrict filesystem access.
+- Tool annotations describe read and write effects to MCP clients, and output schemas let clients consume structured results. Annotations do not restrict filesystem access.
 
 ### Object events
 

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -21,13 +22,26 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
+            assert len(tools.tools) == 73
             assert len(discovered) == 73
+            assert all(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool.name)
+                       and tool.description and tool.annotations and tool.output_schema
+                       for tool in tools.tools)
+            assert discovered["get_resource"].output_schema["type"] == "object"
             assert discovered["inspect_font"].annotations.read_only_hint is True
             assert discovered["create_font"].annotations.destructive_hint is False
             assert discovered["set_font_character_ranges"].annotations.destructive_hint is True
             assert "ranges" in discovered["set_font_character_ranges"].input_schema["required"]
             assert discovered["list_object_events"].annotations.read_only_hint is True
             assert discovered["compile_project"].annotations.read_only_hint is False
+            assert discovered["compile_project"].annotations.open_world_hint is True
+            assert discovered["compile_project"].annotations.destructive_hint is True
+            assert discovered["create_sprite"].annotations.open_world_hint is True
+            assert discovered["replace_sprite_frames"].annotations.open_world_hint is True
+            assert discovered["set_sprite_origin"].annotations.destructive_hint is True
+            assert discovered["set_sprite_origin"].annotations.idempotent_hint is True
+            assert discovered["set_start_room"].annotations.destructive_hint is True
+            assert discovered["move_instance"].annotations.destructive_hint is True
             assert discovered["list_resources"].annotations.read_only_hint is True
             assert discovered["replace_gml"].annotations.destructive_hint is True
             assert discovered["rename_resources"].annotations.destructive_hint is True
@@ -78,6 +92,11 @@ def test_list_resources_over_mcp(tmp_path):
             )
             assert not result.is_error
             assert result.structured_content == {"result": []}
+            missing = await client.call_tool("get_resource", {
+                "project_file": str(project_file), "name": "missing",
+            })
+            assert missing.is_error
+            assert "Resource not found: missing" in missing.content[0].text
             font = await client.call_tool("create_font", {
                 "project_file": str(project_file), "name": "fnt_ui",
                 "family": "Arial", "size": 16,
@@ -88,6 +107,7 @@ def test_list_resources_over_mcp(tmp_path):
             })
             assert not inspected_font.is_error
             assert json.loads(inspected_font.content[0].text)["family"] == "Arial"
+            assert inspected_font.structured_content["family"] == "Arial"
             created = await client.call_tool(
                 "create_object", {"project_file": str(project_file), "name": "obj_empty"}
             )
@@ -135,5 +155,6 @@ def test_stdio_entry_point_exposes_tools_and_errors(tmp_path):
                 "get_resource", {"project_file": str(project_file), "name": "missing"}
             )
             assert error.is_error
+            assert "Resource not found: missing" in error.content[0].text
 
     asyncio.run(call_server())

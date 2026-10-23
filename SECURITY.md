@@ -1,6 +1,6 @@
 # Security
 
-This server is intended for a **trusted local MCP client**. It has no network listener, login system, project allowlist, or per-project lock. A caller that can invoke its tools can read and change the supplied GameMaker project. Sprite imports can read PNGs from paths outside that project.
+This server is intended for a **trusted local MCP client**. It has no network listener, login system, project allowlist, or per-project lock. A caller that can invoke its tools can read and change the supplied GameMaker project. Sprite imports can read PNGs from paths outside that project. `compile_project` runs the caller-selected local `Igor.exe` with the server process's privileges, so only supply a trusted GameMaker installation.
 
 Do not expose the stdio process to untrusted callers. Keep project files under version control and review diffs before opening them in GameMaker. Avoid simultaneous saves from the IDE and this server. Tool annotations are descriptive hints, not authorization controls.
 

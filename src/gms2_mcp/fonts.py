@@ -43,17 +43,18 @@ def font_metadata(name: str, family: str, size: float) -> dict:
     """A new font with printable ASCII and GameMaker's missing-glyph character."""
     return {
         "$GMFont": "", "%Name": name, "AntiAlias": 1, "TTFName": "",
-        "applyKerning": 0, "ascenderOffset": 0, "bold": False,
+        "applyKerning": 0, "ascender": 0, "ascenderOffset": 0, "bold": False,
         "canGenerateBitmap": True, "charset": 0, "first": 0,
         "fontName": family, "glyphOperations": 0, "glyphs": {},
         "hinting": 0, "includeTTF": False, "interpreter": 0,
-        "italic": False, "kerningPairs": [], "last": 0,
+        "italic": False, "kerningPairs": [], "last": 0, "lineHeight": 0,
         "maintainGms1Font": False, "name": name,
         "parent": {"name": "Fonts", "path": "folders/Fonts.yy"},
         "pointRounding": 0,
         "ranges": [{"lower": 32, "upper": 127}, {"lower": 9647, "upper": 9647}],
         "regenerateBitmap": True, "resourceType": "GMFont",
         "resourceVersion": "2.0", "sampleText": "The quick brown fox 0123456789",
-        "size": size, "styleName": "Regular", "tags": [],
+        "sdfSpread": 0, "size": size, "styleName": "Regular", "tags": [],
         "textureGroupId": {"name": "Default", "path": "texturegroups/Default"},
+        "usesSDF": False,
     }

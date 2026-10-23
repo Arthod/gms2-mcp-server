@@ -1143,6 +1143,10 @@ def test_font_creation_and_focused_edits(tmp_path):
         {"lower": 32, "upper": 127}, {"lower": 9647, "upper": 9647},
     ]
     assert metadata["glyphs"] == {}
+    assert metadata["ascender"] == 0
+    assert metadata["lineHeight"] == 0
+    assert metadata["sdfSpread"] == 0
+    assert metadata["usesSDF"] is False
     assert project.inspect_font("fnt_ui")["regeneration_requested"] is True
     assert project.inspect_font("fnt_ui")["cached_atlas_exists"] is False
 

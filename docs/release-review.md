@@ -4,7 +4,7 @@ This document tracks the public alpha's limits and the work needed before a stab
 
 ## What the alpha covers
 
-The 38 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, Asset Browser groups, and a limited set of room properties and instances. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
+The 39 MCP tools inspect resources, compile with a supplied local Windows Igor runtime, and edit GML, scripts, objects, sprites, Asset Browser groups, and a limited set of room properties and instances. The API favors explicit steps: creating an object does not assign a sprite or code, and assigning a room background does not change its stretch or colour. Large textual changes can be previewed. Tests exercise project-file operations with disposable fixtures and exercise tool discovery through the MCP SDK.
 
 `validate_project` checks resource metadata, script and supported object-event source files, and sprite PNG dimensions. It cannot parse GML, evaluate game behavior, or validate every GameMaker resource. `compile_project` runs Igor and returns its compiler diagnostics; it requires a working local GameMaker installation and does not launch the game. The server has no project-wide lock. Multi-file rollback is best effort if a filesystem failure occurs.
 
@@ -27,7 +27,7 @@ Add narrow read tools before writes. Keep operations general and preserve unrela
 | Room layers | Current room edits cover backgrounds and object instances. | Inspect and edit layer properties; place visual assets separately from object instances. |
 | Tilesets and tile maps | Maps need bounded edits to tile cells. | Inspect a rectangular region and write a bounded region with a dry run. |
 | Sounds and fonts | Normal games need imported audio and consistent typography. | Create and inspect these resource types with explicit source paths. |
-| Object behavior | Create, Step, Draw, and Draw GUI are only part of the event model. | List all events, then support validated subtypes for collision, alarms, input, and async events. |
+| Remaining object events | Collision, alarms, keyboard, mouse, Other, Draw, and async subevents are supported. | Verify Gesture and Pre Create metadata before adding their write operations. |
 | Included files | Games often ship JSON data and other files. | List, add, and replace included files with explicit paths and size limits. |
 | Resource lifecycle | Renames cover sprites and objects, but removal can leave references. | Preview dependencies, then delete a resource only when the resulting project is valid. |
 

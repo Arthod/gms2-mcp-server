@@ -46,7 +46,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 | Project inspection | `list_resources`, `get_resource`, `validate_project` | Read resource metadata and check linked files. |
 | Build diagnostics | `compile_project` | Compile with an explicitly selected local Igor runtime and return structured errors plus build output. It does not launch the game. |
 | GML | `read_gml`, `read_gml_batch`, `replace_gml`, `replace_gml_batch` | Read code or replace exact snippets; batch edits support a dry run. |
-| Scripts and objects | `create_script`, `set_script_code`, `create_object`, `set_object_sprite`, `create_object_event`, `set_object_event_code`, `remove_object_event` | Build scripts and objects one step at a time. Events currently support Create, Step, Draw, and Draw GUI; removal supports Draw and Draw GUI. |
+| Scripts and objects | `create_script`, `set_script_code`, `create_object`, `set_object_sprite`, `list_object_events`, `create_object_event`, `set_object_event_code`, `remove_object_event` | Build scripts and objects one step at a time. List, add, edit, or remove supported events independently. |
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `create_sprites_from_regions`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `set_sprite_playback_speed`, `resize_sprite` | Import PNGs, inspect frames, and edit sprite size, origin, or playback. |
 | Asset Browser | `list_asset_groups`, `create_asset_group`, `move_resource_to_group`, `delete_empty_asset_group` | Manage nested Asset Browser groups without moving resource files. |
 | Names | `find_resource_references`, `preview_resource_renames`, `rename_resources` | Inspect references, preview exact changes, and rename sprites or objects. |
@@ -60,6 +60,21 @@ The server does not decide game mechanics or generate art. An MCP client can use
 - `preview_resource_renames` shows the same file and directory plan used by `rename_resources`. Renaming replaces matching identifier text, including comments and string literals; inspect the preview. Dynamically constructed names need manual review.
 - `set_room_background` preserves display settings. Use `set_room_background_properties` to change stretch or colour explicitly. `place_instance` requires an existing named instance layer.
 - Tool annotations describe read and write effects to MCP clients. They do not restrict filesystem access.
+
+### Object events
+
+Use `list_object_events` to see an object's current events, subevent numbers, collision targets, and source paths. `create_object_event`, `set_object_event_code`, and `remove_object_event` identify one event with `event_name`, an `event_number` where needed, and `collision_object` only for a Collision event. Create an event before setting its code.
+
+| Event names | `event_number` |
+| --- | --- |
+| Create, Destroy, Clean Up, Collision | Fixed at 0. Collision also requires an existing target object's name. |
+| Step, Draw | Defaults to 0; specify another supported subevent explicitly. `Draw GUI` selects Draw 64. |
+| Alarm | 0–11. |
+| Keyboard, Key Press, Key Release | GameMaker key code, 0–255; for example, 65 for A. |
+| Mouse | 0–11 for local events, 50–58 for global button events, 60–61 for wheel events. |
+| Other, Async | Explicit number from GameMaker's supported Other events; Async accepts the documented asynchronous subevents. |
+
+For example, create `Mouse` event 53 for a global left press, or create `Collision` with `collision_object="obj_enemy"`. The corresponding GML files are `Mouse_53.gml` and `Collision_obj_enemy.gml`. The server validates known subevent numbers and checks the target object. Gesture and Pre Create events are not yet covered by these write tools; existing events of unknown types remain visible in `list_object_events`.
 
 ### Compile a project
 
@@ -80,7 +95,7 @@ GameMaker's [command-line build guide](https://manual.gamemaker.io/lts/en/Settin
 
 The server writes directly to the files of the project supplied by the caller. Do not have GameMaker or another editor save the same project simultaneously: there is no project-wide lock. Large edits use best-effort rollback, not an operating-system transaction. Restrict which MCP clients and users can call this local server, and review imported image paths because image inputs can be read from outside the project. See [SECURITY.md](SECURITY.md).
 
-Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not run projects or manage sound, fonts, tilesets, tile layers, or all object events. See the [release review](docs/release-review.md) for planned coverage and gates.
+Current support is limited to the `.yyp` and `.yy` layouts exercised by the test suite. A GameMaker version matrix has **not** yet been verified, so this release does not promise compatibility with every GMS2 or newer GameMaker version. The server does not run projects or manage sound, fonts, tilesets, or tile layers. See the [release review](docs/release-review.md) for planned coverage and gates.
 
 GameMaker format references: [Project Format](https://manual.gamemaker.io/lts/en/Additional_Information/Project_Format.htm), [Rooms](https://manual.gamemaker.io/lts/en/Quick_Start_Guide/Rooms.htm), and [Object Events](https://manual.gamemaker.io/lts/en/The_Asset_Editors/Object_Properties/Object_Events.htm).
 

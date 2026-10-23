@@ -259,21 +259,42 @@ def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> 
 
 
 @server.tool(annotations=WRITE)
-def create_object_event(project_file: str, object_name: str, event_name: str) -> dict:
-    """Create one empty Create, Step, Draw, or Draw GUI event."""
-    return GameMakerProject(project_file).create_object_event(object_name, event_name)
+def create_object_event(
+    project_file: str, object_name: str, event_name: str,
+    event_number: int | None = None, collision_object: str | None = None,
+) -> dict:
+    """Create one event; specify its subevent number or collision target when needed."""
+    return GameMakerProject(project_file).create_object_event(
+        object_name, event_name, event_number, collision_object
+    )
+
+
+@server.tool(annotations=READ_ONLY)
+def list_object_events(project_file: str, object_name: str) -> list[dict]:
+    """List an object's events, subevent numbers, collision targets, and GML paths."""
+    return GameMakerProject(project_file).list_object_events(object_name)
 
 
 @server.tool(annotations=REPLACE)
-def set_object_event_code(project_file: str, object_name: str, event_name: str, code: str) -> dict:
+def set_object_event_code(
+    project_file: str, object_name: str, event_name: str, code: str,
+    event_number: int | None = None, collision_object: str | None = None,
+) -> dict:
     """Replace the GML code of an existing object event."""
-    return GameMakerProject(project_file).set_object_event_code(object_name, event_name, code)
+    return GameMakerProject(project_file).set_object_event_code(
+        object_name, event_name, code, event_number, collision_object
+    )
 
 
 @server.tool(annotations=REPLACE)
-def remove_object_event(project_file: str, object_name: str, event_name: str) -> dict:
-    """Remove an object's Draw or Draw GUI event."""
-    return GameMakerProject(project_file).remove_object_event(object_name, event_name)
+def remove_object_event(
+    project_file: str, object_name: str, event_name: str,
+    event_number: int | None = None, collision_object: str | None = None,
+) -> dict:
+    """Remove one object event and its GML file."""
+    return GameMakerProject(project_file).remove_object_event(
+        object_name, event_name, event_number, collision_object
+    )
 
 
 @server.tool(annotations=READ_ONLY)

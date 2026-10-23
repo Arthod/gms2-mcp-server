@@ -16,6 +16,7 @@ from typing import Any
 
 from PIL import Image
 
+from .events import event_description, event_identity, event_spec
 from .metadata import (
     _append_yy_array,
     _append_yy_array_source,
@@ -35,14 +36,6 @@ from .sprites import (
     png_size,
     sprite_metadata,
 )
-
-OBJECT_EVENTS = {
-    "Create": (0, 0, "Create_0.gml"),
-    "Step": (3, 0, "Step_0.gml"),
-    "Draw": (8, 0, "Draw_0.gml"),
-    "Draw GUI": (8, 64, "Draw_64.gml"),
-}
-
 
 def _resource_name(name: str) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -158,14 +151,13 @@ class GameMakerProject:
                                    "message": "Missing script GML file"})
             if kind == "GMObject":
                 for event in metadata.get("eventList", []):
-                    for event_type, event_num, filename in OBJECT_EVENTS.values():
-                        if (event.get("eventType"), event.get("eventNum")) == (event_type, event_num):
-                            source = path.parent / filename
-                            if not source.is_file():
-                                issues.append({"resource": name,
-                                               "path": str(source.relative_to(self.root)),
-                                               "message": "Missing object event GML file"})
-                            break
+                    filename = event_description(event)["filename"]
+                    if filename:
+                        source = path.parent / filename
+                        if not source.is_file():
+                            issues.append({"resource": name,
+                                           "path": str(source.relative_to(self.root)),
+                                           "message": "Missing object event GML file"})
             if kind != "GMSprite":
                 continue
             sprites += 1
@@ -816,69 +808,89 @@ class GameMakerProject:
         _write_yy(path, metadata)
         return {"object": object_name, "sprite": sprite_name}
 
-    def create_object_event(self, object_name: str, event_name: str) -> dict[str, str]:
+    def list_object_events(self, object_name: str) -> list[dict[str, Any]]:
+        """List an object's events and their source-file status."""
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
+        relative_dir = Path(obj["path"]).parent
+        result = []
+        for event in metadata.get("eventList", []):
+            details = event_description(event)
+            filename = details.pop("filename")
+            source = relative_dir / filename if filename else None
+            result.append({**details, "source": source.as_posix() if source else None,
+                           "source_exists": self._inside_project(source.as_posix()).is_file()
+                           if source else False})
+        return result
+
+    def create_object_event(
+        self, object_name: str, event_name: str,
+        event_number: int | None = None, collision_object: str | None = None,
+    ) -> dict[str, Any]:
         """Add one empty object event without overwriting existing code."""
-        if event_name not in OBJECT_EVENTS:
-            raise ValueError("Supported editable events: Create, Step, Draw, Draw GUI")
+        event_type, event_num, filename = event_spec(event_name, event_number, collision_object)
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
-        event_type, event_num, filename = OBJECT_EVENTS[event_name]
+        target = self._typed_resource(collision_object, "GMObject") if collision_object else None
+        identity = (event_type, event_num, collision_object)
         exists = any(
-            event.get("eventType") == event_type and event.get("eventNum") == event_num
+            event_identity(event) == identity
             for event in metadata.get("eventList", [])
         )
         source = path.parent / filename
         if exists or source.exists():
             raise ValueError(f"Object event already exists: {object_name} {event_name}")
-        metadata.setdefault("eventList", []).append(
-            _event_metadata(event_type, event_num)
-        )
+        new_event = _event_metadata(event_type, event_num)
+        if target:
+            new_event["collisionObjectId"] = target
+        metadata.setdefault("eventList", []).append(new_event)
         _write_many({
             source: b"",
             path: (json.dumps(metadata, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
         })
-        return {"object": object_name, "event": event_name}
+        return {"object": object_name, "event": event_name, "event_number": event_num,
+                "collision_object": collision_object}
 
     def set_object_event_code(
         self, object_name: str, event_name: str, code: str,
-    ) -> dict[str, str]:
+        event_number: int | None = None, collision_object: str | None = None,
+    ) -> dict[str, Any]:
         """Replace code in one existing object event."""
-        if event_name not in OBJECT_EVENTS:
-            raise ValueError("Supported editable events: Create, Step, Draw, Draw GUI")
+        event_type, event_num, filename = event_spec(event_name, event_number, collision_object)
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
-        event_type, event_num, filename = OBJECT_EVENTS[event_name]
         matches = [event for event in metadata.get("eventList", [])
-                   if event.get("eventType") == event_type and event.get("eventNum") == event_num]
+                   if event_identity(event) == (event_type, event_num, collision_object)]
         source = self._inside_project(obj["path"]).parent / filename
         if len(matches) != 1 or not source.is_file():
             raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
         _write_gml(source, code)
-        return {"object": object_name, "event": event_name}
+        return {"object": object_name, "event": event_name, "event_number": event_num,
+                "collision_object": collision_object}
 
-    def remove_object_event(self, object_name: str, event_name: str) -> dict[str, str]:
-        """Remove an object's Draw or Draw GUI event."""
-        if event_name not in {"Draw", "Draw GUI"}:
-            raise ValueError("Only Draw and Draw GUI removal is supported")
-        event_type, event_num, filename = OBJECT_EVENTS[event_name]
+    def remove_object_event(
+        self, object_name: str, event_name: str,
+        event_number: int | None = None, collision_object: str | None = None,
+    ) -> dict[str, Any]:
+        """Remove one event's metadata and source file."""
+        event_type, event_num, filename = event_spec(event_name, event_number, collision_object)
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
         path = self._inside_project(obj["path"])
         source = path.parent / filename
         matches = [event for event in metadata.get("eventList", [])
-                   if (event.get("eventType"), event.get("eventNum"))
-                   == (event_type, event_num)]
+                   if event_identity(event) == (event_type, event_num, collision_object)]
         if len(matches) != 1 or not source.is_file():
             raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
         original = path.read_bytes()
         metadata["eventList"] = [event for event in metadata.get("eventList", [])
-                                 if not (event.get("eventType") == event_type and
-                                         event.get("eventNum") == event_num)]
+                                 if event_identity(event) != (event_type, event_num,
+                                                              collision_object)]
         _write_yy(path, metadata)
         try:
             source.unlink()
         except OSError:
             _write_many({path: original})
             raise
-        return {"object": object_name, "event": event_name}
+        return {"object": object_name, "event": event_name, "event_number": event_num,
+                "collision_object": collision_object}
 
     def _typed_resource(self, name: str, kind: str) -> dict[str, str]:
         resource, _ = self._typed_resource_data(name, kind)

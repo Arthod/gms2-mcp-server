@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added `compile_project` to run a selected local Windows Igor runtime and return compiler diagnostics without launching the game.
+- Added object-event listing and focused editing for collision, alarms, keyboard, mouse, Other, and async events.
 
 ## 0.1.0 — public alpha preparation
 

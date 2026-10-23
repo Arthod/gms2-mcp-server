@@ -21,7 +21,8 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 38
+            assert len(discovered) == 39
+            assert discovered["list_object_events"].annotations.read_only_hint is True
             assert discovered["compile_project"].annotations.read_only_hint is False
             assert discovered["list_resources"].annotations.read_only_hint is True
             assert discovered["replace_gml"].annotations.destructive_hint is True
@@ -68,6 +69,17 @@ def test_list_resources_over_mcp(tmp_path):
             metadata = GameMakerProject(project_file).get_resource("obj_empty")["metadata"]
             assert metadata["eventList"] == []
             assert metadata["spriteId"] is None
+            added = await client.call_tool("create_object_event", {
+                "project_file": str(project_file), "object_name": "obj_empty",
+                "event_name": "Alarm", "event_number": 2,
+            })
+            assert not added.is_error
+            listed = await client.call_tool("list_object_events", {
+                "project_file": str(project_file), "object_name": "obj_empty",
+            })
+            assert listed.structured_content["result"][0]["source"] == (
+                "objects/obj_empty/Alarm_2.gml"
+            )
 
     asyncio.run(call_server())
 

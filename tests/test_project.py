@@ -551,6 +551,68 @@ def test_draw_gui_event_can_be_added_and_removed(tmp_path):
     assert project.get_resource("obj_player")["metadata"]["eventList"] == []
 
 
+def test_object_event_families_and_collision_targets(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object("obj_enemy")
+    project.create_object("obj_wall")
+    cases = [
+        ("Alarm", 3, "Alarm_3.gml", 2),
+        ("Key Press", 65, "KeyPress_65.gml", 9),
+        ("Mouse", 53, "Mouse_53.gml", 6),
+        ("Async", 68, "Other_68.gml", 7),
+        ("Draw", 72, "Draw_72.gml", 8),
+        ("Clean Up", 0, "CleanUp_0.gml", 12),
+    ]
+    for name, number, filename, event_type in cases:
+        project.create_object_event("obj_player", name, number)
+        project.set_object_event_code("obj_player", name, "show_debug_message(1);\n", number)
+        assert project.read_gml(f"objects/obj_player/{filename}") == "show_debug_message(1);\n"
+        assert any(item["event_type"] == event_type and item["event_number"] == number
+                   for item in project.list_object_events("obj_player"))
+
+    project.create_object_event("obj_player", "Collision", collision_object="obj_enemy")
+    project.create_object_event("obj_player", "Collision", collision_object="obj_wall")
+    project.set_object_event_code(
+        "obj_player", "Collision", "instance_destroy();\n", collision_object="obj_enemy"
+    )
+    events = project.get_resource("obj_player")["metadata"]["eventList"]
+    targets = [item["collisionObjectId"] for item in events if item["eventType"] == 4]
+    assert {item["name"] for item in targets} == {"obj_enemy", "obj_wall"}
+    assert project.read_gml("objects/obj_player/Collision_obj_enemy.gml") == "instance_destroy();\n"
+    assert all(item["source_exists"] for item in project.list_object_events("obj_player"))
+
+    project.remove_object_event("obj_player", "Collision", collision_object="obj_enemy")
+    assert not (tmp_path / "objects/obj_player/Collision_obj_enemy.gml").exists()
+    assert (tmp_path / "objects/obj_player/Collision_obj_wall.gml").exists()
+    project.remove_object_event("obj_player", "Alarm", 3)
+    assert not (tmp_path / "objects/obj_player/Alarm_3.gml").exists()
+
+
+def test_object_event_validation_covers_new_families(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object_event("obj_player", "Async", 68)
+    (tmp_path / "objects/obj_player/Other_68.gml").unlink()
+    assert any(issue["message"] == "Missing object event GML file"
+               and issue["path"].replace("\\", "/") == "objects/obj_player/Other_68.gml"
+               for issue in project.validate_project()["issues"])
+
+
+def test_object_event_rejects_invalid_subevents(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    for name, number in (("Alarm", 12), ("Mouse", 49), ("Async", 5),
+                         ("Key Release", 300), ("Create", 1)):
+        with pytest.raises(ValueError):
+            project.create_object_event("obj_player", name, number)
+    with pytest.raises(ValueError, match="collision_object"):
+        project.create_object_event("obj_player", "Collision")
+    with pytest.raises(ValueError, match="collision_object"):
+        project.create_object_event("obj_player", "Alarm", 0, "obj_player")
+    with pytest.raises(ValueError, match="not found"):
+        project.create_object_event("obj_player", "Collision", collision_object="missing")
+    with pytest.raises(ValueError, match="resource name"):
+        project.create_object_event("obj_player", "Collision", collision_object="../escape")
+
+
 def test_sets_room_background(tmp_path):
     project_file = make_project(tmp_path)
     room_dir = tmp_path / "rooms" / "Room1"

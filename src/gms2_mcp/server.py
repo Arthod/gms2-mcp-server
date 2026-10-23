@@ -176,6 +176,43 @@ def set_room_background_properties(
     )
 
 
+@server.tool(annotations=READ_ONLY)
+def list_room_layers(project_file: str, room_name: str) -> list[dict]:
+    """List room layers, including nested layers, depth, and visibility."""
+    return GameMakerProject(project_file).list_room_layers(room_name)
+
+
+@server.tool(annotations=WRITE)
+def create_room_layer(
+    project_file: str, room_name: str, layer_name: str,
+    layer_type: str, depth: int, parent_layer: str | None = None,
+) -> dict:
+    """Create an empty instance or background layer in a room."""
+    return GameMakerProject(project_file).create_room_layer(
+        room_name, layer_name, layer_type, depth, parent_layer
+    )
+
+
+@server.tool(annotations=REPLACE)
+def delete_empty_room_layer(project_file: str, room_name: str, layer_name: str) -> dict:
+    """Delete a room layer only if it has no content or child layers."""
+    return GameMakerProject(project_file).delete_empty_room_layer(room_name, layer_name)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_layer_depth(project_file: str, room_name: str, layer_name: str, depth: int) -> dict:
+    """Set one room layer's drawing depth."""
+    return GameMakerProject(project_file).set_room_layer_depth(room_name, layer_name, depth)
+
+
+@server.tool(annotations=REPLACE)
+def set_room_layer_visibility(
+    project_file: str, room_name: str, layer_name: str, visible: bool,
+) -> dict:
+    """Set whether one room layer is visible."""
+    return GameMakerProject(project_file).set_room_layer_visibility(room_name, layer_name, visible)
+
+
 @server.tool(annotations=WRITE)
 def create_sprite(
     project_file: str, name: str, image_paths: list[str], fps: float,
@@ -318,6 +355,39 @@ def move_instance(
 ) -> dict:
     """Move an existing room instance."""
     return GameMakerProject(project_file).move_instance(room_name, instance_name, x, y)
+
+
+@server.tool(annotations=REPLACE)
+def set_instance_scale(
+    project_file: str, room_name: str, instance_name: str,
+    scale_x: float, scale_y: float,
+) -> dict:
+    """Set both scale axes of one room instance."""
+    return GameMakerProject(project_file).set_instance_scale(
+        room_name, instance_name, scale_x, scale_y
+    )
+
+
+@server.tool(annotations=REPLACE)
+def set_instance_rotation(
+    project_file: str, room_name: str, instance_name: str, rotation: float,
+) -> dict:
+    """Set one room instance's rotation in degrees."""
+    return GameMakerProject(project_file).set_instance_rotation(room_name, instance_name, rotation)
+
+
+@server.tool(annotations=REPLACE)
+def move_instance_to_layer(
+    project_file: str, room_name: str, instance_name: str, layer_name: str,
+) -> dict:
+    """Move an instance to another named instance layer."""
+    return GameMakerProject(project_file).move_instance_to_layer(room_name, instance_name, layer_name)
+
+
+@server.tool(annotations=REPLACE)
+def remove_instance(project_file: str, room_name: str, instance_name: str) -> dict:
+    """Remove one room instance and its creation-order entry."""
+    return GameMakerProject(project_file).remove_instance(room_name, instance_name)
 
 
 def main() -> None:

@@ -21,7 +21,7 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(discovered) == 39
+            assert len(discovered) == 48
             assert discovered["list_object_events"].annotations.read_only_hint is True
             assert discovered["compile_project"].annotations.read_only_hint is False
             assert discovered["list_resources"].annotations.read_only_hint is True
@@ -34,6 +34,11 @@ def test_list_resources_over_mcp(tmp_path):
             assert discovered["move_resource_to_group"].annotations.destructive_hint is True
             assert discovered["delete_empty_asset_group"].annotations.destructive_hint is True
             assert discovered["set_room_background_properties"].annotations.destructive_hint is True
+            assert discovered["list_room_layers"].annotations.read_only_hint is True
+            assert discovered["create_room_layer"].annotations.destructive_hint is False
+            assert discovered["delete_empty_room_layer"].annotations.destructive_hint is True
+            assert discovered["remove_instance"].annotations.destructive_hint is True
+            assert "parent_layer" in discovered["create_room_layer"].input_schema["properties"]
             assert discovered["set_sprite_playback_speed"].annotations.destructive_hint is True
             assert discovered["create_object_event"].annotations.destructive_hint is False
             assert discovered["set_object_event_code"].annotations.destructive_hint is True

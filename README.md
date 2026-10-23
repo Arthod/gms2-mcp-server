@@ -50,7 +50,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `create_sprites_from_regions`, `inspect_sprite`, `set_sprite_origin`, `replace_sprite_frames`, `set_sprite_playback_speed`, `resize_sprite` | Import PNGs, inspect frames, and edit sprite size, origin, or playback. |
 | Asset Browser | `list_asset_groups`, `create_asset_group`, `move_resource_to_group`, `delete_empty_asset_group` | Manage nested Asset Browser groups without moving resource files. |
 | Names | `find_resource_references`, `preview_resource_renames`, `rename_resources` | Inspect references, preview exact changes, and rename sprites or objects. |
-| Rooms | `create_room_from_layout`, `set_start_room`, `set_room_background`, `set_room_background_properties`, `list_instances`, `place_instance`, `move_instance` | Copy an empty room layout, change a background, and manage object instances. |
+| Rooms | `create_room_from_layout`, `set_start_room`, `list_room_layers`, `create_room_layer`, `delete_empty_room_layer`, `set_room_layer_depth`, `set_room_layer_visibility`, `set_room_background`, `set_room_background_properties`, `list_instances`, `place_instance`, `move_instance`, `set_instance_scale`, `set_instance_rotation`, `move_instance_to_layer`, `remove_instance` | Build instance and background layers, configure them, and edit room instances. |
 
 ### Important behavior
 
@@ -58,7 +58,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 - Sprite creation requires an explicit FPS. Imported sprites start with centered origins. PNG frames must share a size; sheet import is row-major; transparent trimming uses one shared crop. Resizing uses nearest-neighbor sampling.
 - `replace_gml` requires exactly one match. Batch edits validate all replacements before writing and attempt rollback if a later write fails.
 - `preview_resource_renames` shows the same file and directory plan used by `rename_resources`. Renaming replaces matching identifier text, including comments and string literals; inspect the preview. Dynamically constructed names need manual review.
-- `set_room_background` preserves display settings. Use `set_room_background_properties` to change stretch or colour explicitly. `place_instance` requires an existing named instance layer.
+- `set_room_background` preserves display settings. Use `set_room_background_properties` to change stretch or colour explicitly. `place_instance` requires an existing named instance layer. Layers may be nested; deleting a layer requires it to be empty.
 - Tool annotations describe read and write effects to MCP clients. They do not restrict filesystem access.
 
 ### Object events

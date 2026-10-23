@@ -691,6 +691,101 @@ def test_appends_to_formatted_room_without_trailing_commas(tmp_path):
     assert (room_dir / "Room1.yy").read_bytes() == before
 
 
+def test_room_layers_and_instance_edits(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    room_dir.mkdir(parents=True)
+    room_file = room_dir / "Room1.yy"
+    room_file.write_text(json.dumps({
+        "resourceType": "GMRoom", "layers": [
+            {"name": "Root", "resourceType": "GMRInstanceLayer",
+             "instances": [], "layers": [], "depth": 0, "visible": True},
+        ], "instanceCreationOrder": [],
+    }), encoding="utf-8")
+    data = read_yy(project_file)
+    data["resources"].append({"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}})
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    project = GameMakerProject(project_file)
+
+    project.create_room_layer("Room1", "Actors", "instance", -10, "Root")
+    project.create_room_layer("Room1", "Sky", "background", 100)
+    assert project.list_room_layers("Room1") == [
+        {"name": "Root", "type": "GMRInstanceLayer", "depth": 0,
+         "visible": True, "parent": None},
+        {"name": "Actors", "type": "GMRInstanceLayer", "depth": -10,
+         "visible": True, "parent": "Root"},
+        {"name": "Sky", "type": "GMRBackgroundLayer", "depth": 100,
+         "visible": True, "parent": None},
+    ]
+    assert read_yy(room_file)["layers"][1]["spriteId"] is None
+    project.set_room_layer_depth("Room1", "Actors", -20)
+    project.set_room_layer_visibility("Room1", "Actors", False)
+    assert project.list_room_layers("Room1")[1]["depth"] == -20
+    assert project.list_room_layers("Room1")[1]["visible"] is False
+    assert read_yy(room_file)["layers"][0]["layers"][0]["userdefinedDepth"] is True
+
+    placed = project.place_instance("Room1", "obj_player", "Actors", 10, 20)
+    name = placed["name"]
+    project.move_instance("Room1", name, 30, 40)
+    project.set_instance_scale("Room1", name, 1.5, 0.75)
+    project.set_instance_rotation("Room1", name, 45)
+    assert project.list_instances("Room1") == [{
+        "name": name, "object": "obj_player", "x": 30, "y": 40,
+        "layer": "Actors", "scaleX": 1.5, "scaleY": 0.75, "rotation": 45,
+    }]
+    with pytest.raises(ValueError, match="not empty"):
+        project.delete_empty_room_layer("Room1", "Actors")
+    with pytest.raises(ValueError, match="not empty"):
+        project.delete_empty_room_layer("Room1", "Root")
+    project.move_instance_to_layer("Room1", name, "Root")
+    assert project.list_instances("Room1")[0]["layer"] == "Root"
+    assert len(read_yy(room_file)["instanceCreationOrder"]) == 1
+    project.remove_instance("Room1", name)
+    assert project.list_instances("Room1") == []
+    assert read_yy(room_file)["instanceCreationOrder"] == []
+    project.delete_empty_room_layer("Room1", "Actors")
+    project.delete_empty_room_layer("Room1", "Sky")
+    assert [layer["name"] for layer in read_yy(room_file)["layers"]] == ["Root"]
+
+
+def test_room_edits_reject_invalid_values_without_writing(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    room_dir.mkdir(parents=True)
+    room_file = room_dir / "Room1.yy"
+    room_file.write_text(json.dumps({
+        "resourceType": "GMRoom", "layers": [
+            {"name": "Instances", "resourceType": "GMRInstanceLayer", "instances": [
+                {"name": "inst_a", "objectId": {"name": "obj_player"}, "x": 0, "y": 0},
+            ]},
+        ], "instanceCreationOrder": [],
+    }), encoding="utf-8")
+    data = read_yy(project_file)
+    data["resources"].append({"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}})
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    project = GameMakerProject(project_file)
+    original = room_file.read_bytes()
+    with pytest.raises(ValueError, match="already exists"):
+        project.create_room_layer("Room1", "Instances", "instance", 0)
+    with pytest.raises(ValueError, match="conflicts"):
+        project.create_room_layer("Room1", "inst_a", "instance", 0)
+    with pytest.raises(ValueError, match="Layer type"):
+        project.create_room_layer("Room1", "Other", "tile", 0)
+    with pytest.raises(ValueError, match="depth"):
+        project.set_room_layer_depth("Room1", "Instances", 20000)
+    with pytest.raises(ValueError, match="Visible"):
+        project.set_room_layer_visibility("Room1", "Instances", 1)
+    with pytest.raises(ValueError, match="finite"):
+        project.move_instance("Room1", "inst_a", float("nan"), 0)
+    with pytest.raises(ValueError, match="finite"):
+        project.set_instance_scale("Room1", "inst_a", 1, float("inf"))
+    with pytest.raises(ValueError, match="finite"):
+        project.set_instance_rotation("Room1", "inst_a", float("nan"))
+    with pytest.raises(ValueError, match="creation-order"):
+        project.remove_instance("Room1", "inst_a")
+    assert room_file.read_bytes() == original
+
+
 def test_array_appends_stage_all_edits_before_writing(tmp_path):
     path = tmp_path / "demo.yyp"
     path.write_bytes(b'\xef\xbb\xbf{"resources":[],"RoomOrderNodes":[]}')

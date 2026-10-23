@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import math
 import os
 import re
 import shutil
@@ -41,6 +42,35 @@ def _resource_name(name: str) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise ValueError("Resource names must contain only letters, digits, and underscores")
     return name
+
+
+def _finite_number(value: int | float, label: str) -> int | float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{label} must be a finite number")
+    return value
+
+
+def _room_layers(layers: list[dict], parent: str | None = None) -> Iterator[tuple[list[dict], dict, str | None]]:
+    for layer in layers:
+        yield layers, layer, parent
+        yield from _room_layers(layer.get("layers", []), layer.get("name"))
+
+
+def _room_layer(room: dict, name: str, kind: str | None = None) -> tuple[list[dict], dict]:
+    matches = [(container, layer) for container, layer, _ in _room_layers(room.get("layers", []))
+               if layer.get("name") == name and (kind is None or layer.get("resourceType") == kind)]
+    if len(matches) != 1:
+        raise ValueError(f"Room layer not found or ambiguous: {name}")
+    return matches[0]
+
+
+def _room_instance(room: dict, name: str) -> tuple[dict, dict]:
+    matches = [(layer, instance) for _, layer, _ in _room_layers(room.get("layers", []))
+               if layer.get("resourceType") == "GMRInstanceLayer"
+               for instance in layer.get("instances", []) if instance.get("name") == name]
+    if len(matches) != 1:
+        raise ValueError(f"Instance not found or ambiguous: {name}")
+    return matches[0]
 
 
 def _event_metadata(event_type: int, event_num: int) -> dict[str, Any]:
@@ -915,12 +945,93 @@ class GameMakerProject:
 
     @staticmethod
     def _background_layer(room: dict[str, Any], layer_name: str) -> dict[str, Any]:
-        matches = [layer for layer in room.get("layers", [])
-                   if layer.get("resourceType") == "GMRBackgroundLayer"
-                   and layer.get("name") == layer_name]
-        if len(matches) != 1:
-            raise ValueError(f"Background layer not found or ambiguous: {layer_name}")
-        return matches[0]
+        return _room_layer(room, layer_name, "GMRBackgroundLayer")[1]
+
+    def list_room_layers(self, room_name: str) -> list[dict[str, Any]]:
+        """List room layers, including nested layers and their parent names."""
+        _, room = self._room(room_name)
+        return [
+            {"name": layer["name"], "type": layer["resourceType"],
+             "depth": layer.get("depth"), "visible": layer.get("visible"), "parent": parent}
+            for _, layer, parent in _room_layers(room.get("layers", []))
+        ]
+
+    def create_room_layer(
+        self, room_name: str, layer_name: str, layer_type: str,
+        depth: int, parent_layer: str | None = None,
+    ) -> dict[str, Any]:
+        """Create one empty instance or background layer, optionally nested."""
+        _resource_name(layer_name)
+        if layer_type not in {"instance", "background"}:
+            raise ValueError("Layer type must be instance or background")
+        if type(depth) is not int or not -16000 <= depth <= 16000:
+            raise ValueError("Layer depth must be an integer from -16000 to 16000")
+        path, room = self._room(room_name)
+        if any(layer.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))):
+            raise ValueError(f"Room layer already exists: {layer_name}")
+        if any(item.get("name") == layer_name for _, layer, _ in _room_layers(room.get("layers", []))
+               for item in layer.get("instances", [])):
+            raise ValueError(f"Layer name conflicts with an instance: {layer_name}")
+        container = room.setdefault("layers", [])
+        if parent_layer is not None:
+            container = _room_layer(room, parent_layer)[1].setdefault("layers", [])
+        kind = "GMRInstanceLayer" if layer_type == "instance" else "GMRBackgroundLayer"
+        layer = {
+            f"${kind}": "", "%Name": layer_name, "depth": depth,
+            "effectEnabled": True, "effectType": None, "gridX": 32, "gridY": 32,
+            "hierarchyFrozen": False, "inheritLayerDepth": False,
+            "inheritLayerSettings": False, "inheritSubLayers": True,
+            "inheritVisibility": True, "layers": [], "name": layer_name,
+            "properties": [], "resourceType": kind, "resourceVersion": "2.0",
+            "userdefinedDepth": True, "visible": True,
+        }
+        if layer_type == "instance":
+            layer["instances"] = []
+        else:
+            layer.update({
+                "animationFPS": 15.0, "animationSpeedType": 0,
+                "colour": 4294967295, "hspeed": 0.0, "htiled": False,
+                "spriteId": None, "stretch": False, "userdefinedAnimFPS": False,
+                "vspeed": 0.0, "vtiled": False, "x": 0, "y": 0,
+            })
+        container.append(layer)
+        _write_yy(path, room)
+        return {"room": room_name, "layer": layer_name, "type": layer_type,
+                "depth": depth, "parent": parent_layer}
+
+    def delete_empty_room_layer(self, room_name: str, layer_name: str) -> dict[str, str]:
+        """Delete a layer only when it has no content or child layers."""
+        path, room = self._room(room_name)
+        container, layer = _room_layer(room, layer_name)
+        if (layer.get("layers") or layer.get("instances") or layer.get("spriteId")
+                or layer.get("tiles") or layer.get("assets") or layer.get("properties")):
+            raise ValueError(f"Room layer is not empty: {layer_name}")
+        if layer.get("resourceType") not in {"GMRInstanceLayer", "GMRBackgroundLayer"}:
+            raise ValueError(f"Unsupported room layer type: {layer_name}")
+        container.remove(layer)
+        _write_yy(path, room)
+        return {"room": room_name, "layer": layer_name}
+
+    def set_room_layer_depth(self, room_name: str, layer_name: str, depth: int) -> dict[str, Any]:
+        """Set the drawing depth of one room layer."""
+        if type(depth) is not int or not -16000 <= depth <= 16000:
+            raise ValueError("Layer depth must be an integer from -16000 to 16000")
+        path, room = self._room(room_name)
+        layer = _room_layer(room, layer_name)[1]
+        layer["depth"] = depth
+        layer["userdefinedDepth"] = True
+        _write_yy(path, room)
+        return {"room": room_name, "layer": layer_name, "depth": depth}
+
+    def set_room_layer_visibility(self, room_name: str, layer_name: str, visible: bool) -> dict[str, Any]:
+        """Set the visibility of one room layer."""
+        if type(visible) is not bool:
+            raise ValueError("Visible must be a boolean")
+        path, room = self._room(room_name)
+        layer = _room_layer(room, layer_name)[1]
+        layer["visible"] = visible
+        _write_yy(path, room)
+        return {"room": room_name, "layer": layer_name, "visible": visible}
 
     def set_room_background(
         self, room_name: str, layer_name: str, sprite_name: str,
@@ -962,11 +1073,11 @@ class GameMakerProject:
             raise ValueError("Template room must have no creation code")
         if template.get("parentRoom") is not None:
             raise ValueError("Inherited rooms cannot be used as templates")
-        for layer in template.get("layers", []):
+        for _, layer, _ in _room_layers(template.get("layers", [])):
             if layer.get("resourceType") not in {"GMRInstanceLayer", "GMRBackgroundLayer"}:
                 raise ValueError("Template room contains an unsupported layer type")
         template["instanceCreationOrder"] = []
-        for layer in template["layers"]:
+        for _, layer, _ in _room_layers(template["layers"]):
             if layer["resourceType"] == "GMRInstanceLayer":
                 layer["instances"] = []
             else:
@@ -1008,8 +1119,10 @@ class GameMakerProject:
         _, room = self._room(room_name)
         return [
             {"name": instance["name"], "object": instance["objectId"]["name"],
-             "x": instance["x"], "y": instance["y"], "layer": layer["name"]}
-            for layer in room.get("layers", [])
+             "x": instance["x"], "y": instance["y"], "layer": layer["name"],
+             "scaleX": instance.get("scaleX", 1.0), "scaleY": instance.get("scaleY", 1.0),
+             "rotation": instance.get("rotation", 0.0)}
+            for _, layer, _ in _room_layers(room.get("layers", []))
             if layer.get("resourceType") == "GMRInstanceLayer"
             for instance in layer.get("instances", [])
         ]
@@ -1019,15 +1132,11 @@ class GameMakerProject:
         x: float, y: float,
     ) -> dict[str, Any]:
         """Place an existing object on an instance layer."""
+        _finite_number(x, "x")
+        _finite_number(y, "y")
         obj = self._typed_resource(object_name, "GMObject")
         path, room = self._room(room_name)
-        instance_layers = [item for item in room.get("layers", [])
-                           if item.get("resourceType") == "GMRInstanceLayer"]
-        matches = [(index, item) for index, item in enumerate(instance_layers)
-                   if item.get("name") == layer_name]
-        if len(matches) != 1:
-            raise ValueError(f"Instance layer not found or ambiguous: {layer_name}")
-        layer_index = matches[0][0]
+        layer = _room_layer(room, layer_name, "GMRInstanceLayer")[1]
         name = f"inst_{uuid.uuid4().hex.upper()}"
         instance = {
             "$GMRInstance": "v2", "%Name": name, "colour": 4294967295,
@@ -1040,21 +1149,69 @@ class GameMakerProject:
             "resourceVersion": "2.0", "rotation": 0.0,
             "scaleX": 1.0, "scaleY": 1.0, "x": x, "y": y,
         }
-        _append_yy_arrays(path, [
-            ("instances", instance, layer_index),
-            ("instanceCreationOrder", {
-                "name": name, "path": str(path.relative_to(self.root)).replace("\\", "/")
-            }, 0),
-        ])
+        layer.setdefault("instances", []).append(instance)
+        room.setdefault("instanceCreationOrder", []).append({
+            "name": name, "path": path.relative_to(self.root).as_posix(),
+        })
+        _write_yy(path, room)
         return {"name": name, "object": object_name, "room": room_name, "layer": layer_name, "x": x, "y": y}
 
     def move_instance(self, room_name: str, instance_name: str, x: float, y: float) -> dict[str, Any]:
         """Move a room instance to new coordinates."""
+        _finite_number(x, "x")
+        _finite_number(y, "y")
         path, room = self._room(room_name)
-        for layer in room.get("layers", []):
-            for instance in layer.get("instances", []):
-                if instance.get("name") == instance_name:
-                    instance["x"], instance["y"] = x, y
-                    _write_yy(path, room)
-                    return {"name": instance_name, "room": room_name, "x": x, "y": y}
-        raise ValueError(f"Instance not found in {room_name}: {instance_name}")
+        _, instance = _room_instance(room, instance_name)
+        instance["x"], instance["y"] = x, y
+        _write_yy(path, room)
+        return {"name": instance_name, "room": room_name, "x": x, "y": y}
+
+    def set_instance_scale(
+        self, room_name: str, instance_name: str, scale_x: float, scale_y: float,
+    ) -> dict[str, Any]:
+        """Set both scale axes of one room instance."""
+        _finite_number(scale_x, "scale_x")
+        _finite_number(scale_y, "scale_y")
+        path, room = self._room(room_name)
+        _, instance = _room_instance(room, instance_name)
+        instance["scaleX"], instance["scaleY"] = scale_x, scale_y
+        _write_yy(path, room)
+        return {"room": room_name, "name": instance_name,
+                "scaleX": scale_x, "scaleY": scale_y}
+
+    def set_instance_rotation(
+        self, room_name: str, instance_name: str, rotation: float,
+    ) -> dict[str, Any]:
+        """Set the rotation in degrees of one room instance."""
+        _finite_number(rotation, "rotation")
+        path, room = self._room(room_name)
+        _, instance = _room_instance(room, instance_name)
+        instance["rotation"] = rotation
+        _write_yy(path, room)
+        return {"room": room_name, "name": instance_name, "rotation": rotation}
+
+    def move_instance_to_layer(
+        self, room_name: str, instance_name: str, layer_name: str,
+    ) -> dict[str, str]:
+        """Move one room instance to another instance layer."""
+        path, room = self._room(room_name)
+        source, instance = _room_instance(room, instance_name)
+        target = _room_layer(room, layer_name, "GMRInstanceLayer")[1]
+        if source is not target:
+            source["instances"].remove(instance)
+            target.setdefault("instances", []).append(instance)
+            _write_yy(path, room)
+        return {"room": room_name, "name": instance_name, "layer": layer_name}
+
+    def remove_instance(self, room_name: str, instance_name: str) -> dict[str, str]:
+        """Remove one room instance and its creation-order entry."""
+        path, room = self._room(room_name)
+        layer, instance = _room_instance(room, instance_name)
+        order = room.get("instanceCreationOrder", [])
+        matches = [entry for entry in order if entry.get("name") == instance_name]
+        if len(matches) != 1:
+            raise ValueError(f"Instance creation-order entry not found or ambiguous: {instance_name}")
+        layer["instances"].remove(instance)
+        order.remove(matches[0])
+        _write_yy(path, room)
+        return {"room": room_name, "name": instance_name}

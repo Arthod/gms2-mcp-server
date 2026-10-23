@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added focused room layer creation, inspection, depth, visibility, and empty-layer deletion tools, plus instance removal, scaling, rotation, and layer moves.
 - Added `compile_project` to run a selected local Windows Igor runtime and return compiler diagnostics without launching the game.
 - Added object-event listing and focused editing for collision, alarms, keyboard, mouse, Other, and async events.
 

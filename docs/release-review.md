@@ -10,9 +10,17 @@ The 73 MCP tools inspect resources, compile with a supplied local Windows Igor r
 
 The source currently carries no game-specific runtime behavior. Sprite metadata uses the imported image dimensions rather than a fixed game canvas. Documentation examples use generic resource names.
 
+## GameMaker fixture check
+
+`tests/fixtures/gamemaker_2024_13` is a minimal project-format-2 fixture based on GameMaker IDE 2024.13.1 metadata. It contains one empty room and no game assets. `tests/test_gamemaker_fixture.py` copies it to a temporary directory and exercises sprite import, object creation and events, script GML, font creation, nested Asset Browser groups, room creation and ordering, layer and instance edits, and background assignment. The test checks the resulting references and runs `validate_project`. It never changes the fixture itself.
+
+To add a real Windows compile to that test, set `GMS2_IGOR_PATH`, `GMS2_RUNTIME_PATH`, and `GMS2_USER_FOLDER` to your local Igor executable, its containing runtime root, and your logged-in GameMaker user folder, then run `python -m pytest tests/test_gamemaker_fixture.py -q`. The compiler check is skipped when those paths are not supplied.
+
+On this workstation, runtime 2024.13.1.242 loaded both this fixture and an unrelated existing project, then Igor failed internally with `System.Reflection.TargetParameterCountException: Parameter count mismatch` before reporting GML diagnostics. Runtime 2024.6.1.208 rejected both projects as a newer project format (`IncludedFiles expected`). Neither attempt confirms a successful compile or IDE open. Keep the version gate open until a compatible local Igor installation completes the compile and a human verifies IDE opening.
+
 ## Gates before stable release
 
-1. **Version matrix:** use committed fixture projects from explicitly named GameMaker IDE/runtime releases. Open and compile each fixture after every supported edit family. Record the oldest and newest verified versions in the README.
+1. **Version matrix:** the 2024.13.1 fixture and structural edit check are committed. Open and compile it with a compatible IDE/runtime, add more fixture versions, and record the oldest and newest verified versions in the README.
 2. **Broader graph validation:** check room order, room instance object references, object sprite references, and malformed metadata shapes with actionable issue codes. Verify compile diagnostics against successful and failing GameMaker projects from supported runtime versions before treating them as a release gate.
 3. **Safer concurrent edits:** add a project lock or optimistic file-hash precondition. Detect changes made by the IDE between preview and write. Document recovery when a Windows file lock or interrupted process prevents rollback.
 4. **Complete sprite replacement recovery:** frame replacement stages new files before switching metadata, but old-frame cleanup and unusual multi-layer projects need more end-to-end testing. Validate imported PNG decoding and cap total decoded pixel work.

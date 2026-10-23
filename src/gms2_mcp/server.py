@@ -187,7 +187,7 @@ def create_room_layer(
     project_file: str, room_name: str, layer_name: str,
     layer_type: str, depth: int, parent_layer: str | None = None,
 ) -> dict:
-    """Create an empty instance or background layer in a room."""
+    """Create an empty instance, background, or asset layer in a room."""
     return GameMakerProject(project_file).create_room_layer(
         room_name, layer_name, layer_type, depth, parent_layer
     )
@@ -388,6 +388,68 @@ def move_instance_to_layer(
 def remove_instance(project_file: str, room_name: str, instance_name: str) -> dict:
     """Remove one room instance and its creation-order entry."""
     return GameMakerProject(project_file).remove_instance(room_name, instance_name)
+
+
+@server.tool(annotations=READ_ONLY)
+def list_sprite_elements(project_file: str, room_name: str) -> list[dict]:
+    """List sprite graphics placed on room asset layers."""
+    return GameMakerProject(project_file).list_sprite_elements(room_name)
+
+
+@server.tool(annotations=WRITE)
+def place_sprite_element(
+    project_file: str, room_name: str, sprite_name: str,
+    layer_name: str, x: float, y: float,
+) -> dict:
+    """Place an existing sprite on a named room asset layer."""
+    return GameMakerProject(project_file).place_sprite_element(
+        room_name, sprite_name, layer_name, x, y
+    )
+
+
+@server.tool(annotations=REPLACE)
+def move_sprite_element(
+    project_file: str, room_name: str, element_name: str, x: float, y: float,
+) -> dict:
+    """Move a sprite element to new room coordinates."""
+    return GameMakerProject(project_file).move_sprite_element(room_name, element_name, x, y)
+
+
+@server.tool(annotations=REPLACE)
+def set_sprite_element_scale(
+    project_file: str, room_name: str, element_name: str,
+    scale_x: float, scale_y: float,
+) -> dict:
+    """Set both scale axes of a placed sprite."""
+    return GameMakerProject(project_file).set_sprite_element_scale(
+        room_name, element_name, scale_x, scale_y
+    )
+
+
+@server.tool(annotations=REPLACE)
+def set_sprite_element_rotation(
+    project_file: str, room_name: str, element_name: str, rotation: float,
+) -> dict:
+    """Set a placed sprite's rotation in degrees."""
+    return GameMakerProject(project_file).set_sprite_element_rotation(
+        room_name, element_name, rotation
+    )
+
+
+@server.tool(annotations=REPLACE)
+def move_sprite_element_to_layer(
+    project_file: str, room_name: str, element_name: str, layer_name: str,
+) -> dict:
+    """Move a placed sprite to another named asset layer."""
+    return GameMakerProject(project_file).move_sprite_element_to_layer(
+        room_name, element_name, layer_name
+    )
+
+
+@server.tool(annotations=REPLACE)
+def remove_sprite_element(project_file: str, room_name: str, element_name: str) -> dict:
+    """Remove a placed sprite without deleting its sprite resource."""
+    return GameMakerProject(project_file).remove_sprite_element(room_name, element_name)
 
 
 def main() -> None:

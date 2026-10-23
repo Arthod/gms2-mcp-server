@@ -786,6 +786,73 @@ def test_room_edits_reject_invalid_values_without_writing(tmp_path):
     assert room_file.read_bytes() == original
 
 
+def test_room_sprite_asset_layers(tmp_path):
+    project_file = make_project(tmp_path)
+    room_dir = tmp_path / "rooms" / "Room1"
+    room_dir.mkdir(parents=True)
+    room_file = room_dir / "Room1.yy"
+    room_file.write_text(json.dumps({
+        "resourceType": "GMRoom", "layers": [], "instanceCreationOrder": [],
+    }), encoding="utf-8")
+    sprite_dir = tmp_path / "sprites" / "spr_tree"
+    sprite_dir.mkdir(parents=True)
+    (sprite_dir / "spr_tree.yy").write_text(
+        json.dumps({"resourceType": "GMSprite", "name": "spr_tree"}), encoding="utf-8"
+    )
+    data = read_yy(project_file)
+    data["resources"].extend([
+        {"id": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}},
+        {"id": {"name": "spr_tree", "path": "sprites/spr_tree/spr_tree.yy"}},
+    ])
+    data["RoomOrderNodes"] = [
+        {"roomId": {"name": "Room1", "path": "rooms/Room1/Room1.yy"}},
+    ]
+    project_file.write_text(json.dumps(data), encoding="utf-8")
+    project = GameMakerProject(project_file)
+
+    project.create_room_layer("Room1", "Scenery", "asset", 100)
+    project.create_room_layer("Room1", "Foreground", "asset", -100, "Scenery")
+    placed = project.place_sprite_element("Room1", "spr_tree", "Scenery", 40, 60)
+    name = placed["name"]
+    element = read_yy(room_file)["layers"][0]["assets"][0]
+    assert element["$GMRSpriteGraphic"] == "v1"
+    assert element["resourceVersion"] == "2.0"
+    assert element["spriteId"] == {
+        "name": "spr_tree", "path": "sprites/spr_tree/spr_tree.yy",
+    }
+    with pytest.raises(ValueError, match="not empty"):
+        project.delete_empty_room_layer("Room1", "Scenery")
+
+    project.move_sprite_element("Room1", name, 80, 90)
+    project.set_sprite_element_scale("Room1", name, 2, 0.5)
+    project.set_sprite_element_rotation("Room1", name, 30)
+    project.move_sprite_element_to_layer("Room1", name, "Foreground")
+    assert project.list_sprite_elements("Room1") == [{
+        "name": name, "sprite": "spr_tree", "layer": "Foreground",
+        "x": 80, "y": 90, "scaleX": 2, "scaleY": 0.5, "rotation": 30,
+    }]
+    project.create_room_from_layout("RoomCopy", "Room1")
+    assert project.list_sprite_elements("RoomCopy") == []
+    assert [layer["type"] for layer in project.list_room_layers("RoomCopy")] == [
+        "GMRAssetLayer", "GMRAssetLayer",
+    ]
+    with pytest.raises(ValueError, match="not empty"):
+        project.delete_empty_room_layer("Room1", "Foreground")
+    before = room_file.read_bytes()
+    with pytest.raises(ValueError, match="finite"):
+        project.move_sprite_element("Room1", name, float("nan"), 1)
+    with pytest.raises(ValueError, match="finite"):
+        project.set_sprite_element_scale("Room1", name, float("inf"), 1)
+    with pytest.raises(ValueError, match="not found or ambiguous"):
+        project.move_sprite_element_to_layer("Room1", name, "Missing")
+    assert room_file.read_bytes() == before
+    project.remove_sprite_element("Room1", name)
+    assert project.list_sprite_elements("Room1") == []
+    project.delete_empty_room_layer("Room1", "Foreground")
+    project.delete_empty_room_layer("Room1", "Scenery")
+    assert read_yy(room_file)["layers"] == []
+
+
 def test_array_appends_stage_all_edits_before_writing(tmp_path):
     path = tmp_path / "demo.yyp"
     path.write_bytes(b'\xef\xbb\xbf{"resources":[],"RoomOrderNodes":[]}')

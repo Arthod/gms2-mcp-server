@@ -73,6 +73,16 @@ def _room_instance(room: dict, name: str) -> tuple[dict, dict]:
     return matches[0]
 
 
+def _room_sprite_element(room: dict, name: str) -> tuple[dict, dict]:
+    matches = [(layer, asset) for _, layer, _ in _room_layers(room.get("layers", []))
+               if layer.get("resourceType") == "GMRAssetLayer"
+               for asset in layer.get("assets", [])
+               if asset.get("resourceType") == "GMRSpriteGraphic" and asset.get("name") == name]
+    if len(matches) != 1:
+        raise ValueError(f"Sprite element not found or ambiguous: {name}")
+    return matches[0]
+
+
 def _event_metadata(event_type: int, event_num: int) -> dict[str, Any]:
     return {
         "$GMEvent": "v1", "%Name": "", "collisionObjectId": None,
@@ -960,10 +970,12 @@ class GameMakerProject:
         self, room_name: str, layer_name: str, layer_type: str,
         depth: int, parent_layer: str | None = None,
     ) -> dict[str, Any]:
-        """Create one empty instance or background layer, optionally nested."""
+        """Create one empty instance, background, or asset layer, optionally nested."""
         _resource_name(layer_name)
-        if layer_type not in {"instance", "background"}:
-            raise ValueError("Layer type must be instance or background")
+        kinds = {"instance": "GMRInstanceLayer", "background": "GMRBackgroundLayer",
+                 "asset": "GMRAssetLayer"}
+        if layer_type not in kinds:
+            raise ValueError("Layer type must be instance, background, or asset")
         if type(depth) is not int or not -16000 <= depth <= 16000:
             raise ValueError("Layer depth must be an integer from -16000 to 16000")
         path, room = self._room(room_name)
@@ -975,7 +987,7 @@ class GameMakerProject:
         container = room.setdefault("layers", [])
         if parent_layer is not None:
             container = _room_layer(room, parent_layer)[1].setdefault("layers", [])
-        kind = "GMRInstanceLayer" if layer_type == "instance" else "GMRBackgroundLayer"
+        kind = kinds[layer_type]
         layer = {
             f"${kind}": "", "%Name": layer_name, "depth": depth,
             "effectEnabled": True, "effectType": None, "gridX": 32, "gridY": 32,
@@ -987,6 +999,8 @@ class GameMakerProject:
         }
         if layer_type == "instance":
             layer["instances"] = []
+        elif layer_type == "asset":
+            layer["assets"] = []
         else:
             layer.update({
                 "animationFPS": 15.0, "animationSpeedType": 0,
@@ -1006,7 +1020,9 @@ class GameMakerProject:
         if (layer.get("layers") or layer.get("instances") or layer.get("spriteId")
                 or layer.get("tiles") or layer.get("assets") or layer.get("properties")):
             raise ValueError(f"Room layer is not empty: {layer_name}")
-        if layer.get("resourceType") not in {"GMRInstanceLayer", "GMRBackgroundLayer"}:
+        if layer.get("resourceType") not in {
+            "GMRInstanceLayer", "GMRBackgroundLayer", "GMRAssetLayer",
+        }:
             raise ValueError(f"Unsupported room layer type: {layer_name}")
         container.remove(layer)
         _write_yy(path, room)
@@ -1074,12 +1090,16 @@ class GameMakerProject:
         if template.get("parentRoom") is not None:
             raise ValueError("Inherited rooms cannot be used as templates")
         for _, layer, _ in _room_layers(template.get("layers", [])):
-            if layer.get("resourceType") not in {"GMRInstanceLayer", "GMRBackgroundLayer"}:
+            if layer.get("resourceType") not in {
+                "GMRInstanceLayer", "GMRBackgroundLayer", "GMRAssetLayer",
+            }:
                 raise ValueError("Template room contains an unsupported layer type")
         template["instanceCreationOrder"] = []
         for _, layer, _ in _room_layers(template["layers"]):
             if layer["resourceType"] == "GMRInstanceLayer":
                 layer["instances"] = []
+            elif layer["resourceType"] == "GMRAssetLayer":
+                layer["assets"] = []
             else:
                 layer["spriteId"] = None
 
@@ -1215,3 +1235,99 @@ class GameMakerProject:
         order.remove(matches[0])
         _write_yy(path, room)
         return {"room": room_name, "name": instance_name}
+
+    def list_sprite_elements(self, room_name: str) -> list[dict[str, Any]]:
+        """List sprite graphics placed on the room's asset layers."""
+        _, room = self._room(room_name)
+        return [
+            {"name": asset["name"], "sprite": asset["spriteId"]["name"],
+             "layer": layer["name"], "x": asset["x"], "y": asset["y"],
+             "scaleX": asset.get("scaleX", 1.0), "scaleY": asset.get("scaleY", 1.0),
+             "rotation": asset.get("rotation", 0.0)}
+            for _, layer, _ in _room_layers(room.get("layers", []))
+            if layer.get("resourceType") == "GMRAssetLayer"
+            for asset in layer.get("assets", [])
+            if asset.get("resourceType") == "GMRSpriteGraphic"
+        ]
+
+    def place_sprite_element(
+        self, room_name: str, sprite_name: str, layer_name: str, x: float, y: float,
+    ) -> dict[str, Any]:
+        """Place an existing sprite on an asset layer without creating an object."""
+        _finite_number(x, "x")
+        _finite_number(y, "y")
+        sprite = self._typed_resource(sprite_name, "GMSprite")
+        path, room = self._room(room_name)
+        layer = _room_layer(room, layer_name, "GMRAssetLayer")[1]
+        name = f"graphic_{uuid.uuid4().hex.upper()}"
+        element = {
+            "$GMRSpriteGraphic": "v1", "%Name": name,
+            "animationSpeed": 1.0, "colour": 4294967295, "frozen": False,
+            "headPosition": 0.0, "ignore": False, "inheritedItemId": None,
+            "inheritItemSettings": False, "name": name,
+            "resourceType": "GMRSpriteGraphic", "resourceVersion": "2.0",
+            "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0,
+            "spriteId": {"name": sprite_name, "path": sprite["path"]},
+            "x": x, "y": y,
+        }
+        layer.setdefault("assets", []).append(element)
+        _write_yy(path, room)
+        return {"room": room_name, "name": name, "sprite": sprite_name,
+                "layer": layer_name, "x": x, "y": y}
+
+    def move_sprite_element(
+        self, room_name: str, element_name: str, x: float, y: float,
+    ) -> dict[str, Any]:
+        """Move one placed sprite to new room coordinates."""
+        _finite_number(x, "x")
+        _finite_number(y, "y")
+        path, room = self._room(room_name)
+        _, element = _room_sprite_element(room, element_name)
+        element["x"], element["y"] = x, y
+        _write_yy(path, room)
+        return {"room": room_name, "name": element_name, "x": x, "y": y}
+
+    def set_sprite_element_scale(
+        self, room_name: str, element_name: str, scale_x: float, scale_y: float,
+    ) -> dict[str, Any]:
+        """Set both scale axes of one placed sprite."""
+        _finite_number(scale_x, "scale_x")
+        _finite_number(scale_y, "scale_y")
+        path, room = self._room(room_name)
+        _, element = _room_sprite_element(room, element_name)
+        element["scaleX"], element["scaleY"] = scale_x, scale_y
+        _write_yy(path, room)
+        return {"room": room_name, "name": element_name,
+                "scaleX": scale_x, "scaleY": scale_y}
+
+    def set_sprite_element_rotation(
+        self, room_name: str, element_name: str, rotation: float,
+    ) -> dict[str, Any]:
+        """Set the rotation in degrees of one placed sprite."""
+        _finite_number(rotation, "rotation")
+        path, room = self._room(room_name)
+        _, element = _room_sprite_element(room, element_name)
+        element["rotation"] = rotation
+        _write_yy(path, room)
+        return {"room": room_name, "name": element_name, "rotation": rotation}
+
+    def move_sprite_element_to_layer(
+        self, room_name: str, element_name: str, layer_name: str,
+    ) -> dict[str, str]:
+        """Move one sprite graphic to another asset layer."""
+        path, room = self._room(room_name)
+        source, element = _room_sprite_element(room, element_name)
+        target = _room_layer(room, layer_name, "GMRAssetLayer")[1]
+        if source is not target:
+            source["assets"].remove(element)
+            target.setdefault("assets", []).append(element)
+            _write_yy(path, room)
+        return {"room": room_name, "name": element_name, "layer": layer_name}
+
+    def remove_sprite_element(self, room_name: str, element_name: str) -> dict[str, str]:
+        """Remove one placed sprite without deleting the sprite resource."""
+        path, room = self._room(room_name)
+        layer, element = _room_sprite_element(room, element_name)
+        layer["assets"].remove(element)
+        _write_yy(path, room)
+        return {"room": room_name, "name": element_name}

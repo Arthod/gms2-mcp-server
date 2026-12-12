@@ -84,7 +84,7 @@ def read_yy(path: Path) -> dict[str, Any]:
         raise ValueError(f"Cannot read GameMaker metadata at {path}: {exc}") from exc
     if not isinstance(data, dict):
         # Invalid metadata shape, not a caller type error.
-        raise ValueError(f"Expected a JSON object at {path}")  # noqa: TRY004
+        raise ValueError(f"Expected a JSON object at {path}")
     return _ReadMetadata(data, path, original)
 
 

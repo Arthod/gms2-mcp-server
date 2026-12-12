@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-
 EVENT_TYPES = {
     "Create": (0, "Create"),
     "Destroy": (1, "Destroy"),

@@ -1534,8 +1534,9 @@ def test_replace_sprite_frames_preserves_custom_origin(tmp_path):
 
 
 def test_replace_sprite_frames_removes_partial_staging_on_write_failure(tmp_path, monkeypatch):
-    import gms2_mcp.sprites as sprites_module
     from PIL import Image
+
+    import gms2_mcp.sprites as sprites_module
 
     project = GameMakerProject(make_project(tmp_path))
     image = tmp_path / "frame.png"
@@ -1564,8 +1565,9 @@ def test_replace_sprite_frames_removes_partial_staging_on_write_failure(tmp_path
 def test_replace_sprite_frames_restores_old_sprite_if_metadata_write_fails(
     tmp_path, monkeypatch,
 ):
-    import gms2_mcp.project as project_module
     from PIL import Image
+
+    import gms2_mcp.project as project_module
 
     project = GameMakerProject(make_project(tmp_path))
     image = tmp_path / "frame.png"
@@ -1618,8 +1620,9 @@ def test_replace_sprite_frames_reports_locked_old_file_without_undoing_new_sprit
 def test_replace_sprite_frames_preserves_old_file_changed_during_replace(
     tmp_path, monkeypatch,
 ):
-    import gms2_mcp.project as project_module
     from PIL import Image
+
+    import gms2_mcp.project as project_module
 
     project = GameMakerProject(make_project(tmp_path))
     image = tmp_path / "frame.png"
@@ -1663,8 +1666,9 @@ def test_sprite_import_caps_total_decoded_pixels(tmp_path, monkeypatch):
 
 
 def test_sprite_edits_cap_output_pixels(tmp_path, monkeypatch):
-    import gms2_mcp.sprites as sprites_module
     from PIL import Image
+
+    import gms2_mcp.sprites as sprites_module
 
     project = GameMakerProject(make_project(tmp_path))
     source = tmp_path / "small.png"

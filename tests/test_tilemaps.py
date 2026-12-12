@@ -12,7 +12,6 @@ from PIL import Image
 from gms2_mcp.project import GameMakerProject
 from gms2_mcp.tilemaps import decode_tiles, encode_tiles
 
-
 FIXTURE = Path(__file__).parent / "fixtures" / "gamemaker_2024_13"
 
 

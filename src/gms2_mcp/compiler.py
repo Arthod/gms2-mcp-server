@@ -8,7 +8,6 @@ import tempfile
 import time
 from pathlib import Path
 
-
 _SOURCE_ERROR = re.compile(
     r"^(?P<source>(?:Script|Object|Room): .+?) at line (?P<line>\d+)\s*:\s*(?P<message>.+)$"
 )

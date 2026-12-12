@@ -6,9 +6,10 @@ Thanks for improving GameMaker MCP Server. Keep changes small, reviewable, and u
 
 ```sh
 python -m pip install -e ".[dev]"
-ruff check src tests
+ruff check src tests scripts
 python -m pytest -q
 python -m build
+python scripts/verify_release.py dist
 ```
 
 Run these checks before opening a pull request. Describe the GameMaker project format and IDE/runtime version used for any manual test. Include a disposable fixture for a new metadata shape; never commit a private game project or its art as a fixture without permission.
@@ -23,4 +24,4 @@ Run these checks before opening a pull request. Describe the GameMaker project f
 
 GameMaker format details can change. Do not claim a version is supported solely because hand-built fixtures pass. Verify it in the corresponding GameMaker IDE or runtime.
 
-By contributing, you agree that your contribution is licensed under Apache License 2.0. Keep your authorship in Git history; the project's NOTICE credits the original project and implementation assistance.
+By contributing, you agree that your contribution is licensed under Apache License 2.0. Keep your authorship in Git history; the project's NOTICE credits the original project.

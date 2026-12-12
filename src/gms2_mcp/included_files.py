@@ -8,7 +8,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-
 MAX_INCLUDED_BYTES = 32 * 1024 * 1024
 MAX_READ_TEXT_BYTES = 128 * 1024
 _SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")

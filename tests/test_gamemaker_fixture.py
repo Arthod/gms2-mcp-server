@@ -15,7 +15,6 @@ from gms2_mcp.compiler import compile_project
 from gms2_mcp.metadata import read_yy
 from gms2_mcp.project import GameMakerProject
 
-
 FIXTURE = Path(__file__).parent / "fixtures" / "gamemaker_2024_13"
 
 

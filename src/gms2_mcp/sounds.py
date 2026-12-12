@@ -12,7 +12,6 @@ from mutagen.mp3 import MP3
 from mutagen.oggvorbis import OggVorbis
 from mutagen.wave import WAVE
 
-
 MAX_SOUND_BYTES = 256 * 1024 * 1024
 PLAYBACK_MODES = {
     "uncompressed": 0,

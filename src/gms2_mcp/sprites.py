@@ -12,7 +12,6 @@ from PIL import Image
 
 from .metadata import _atomic_write, _check_unchanged
 
-
 _MAX_DECODED_PIXELS = 32_000_000
 
 

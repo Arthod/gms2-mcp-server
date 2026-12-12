@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 
 def font_family(value: str) -> str:
@@ -11,7 +12,7 @@ def font_family(value: str) -> str:
     return value.strip()
 
 
-def font_size(value: int | float) -> float:
+def font_size(value: float) -> float:
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(value) or not 1 <= value <= 512):
         raise ValueError("Font size must be a finite number from 1 to 512 points")
@@ -32,7 +33,7 @@ def font_ranges(values: list[dict[str, int]]) -> list[dict[str, int]]:
             raise ValueError("Character ranges need valid Unicode code points")
         ranges.append({"lower": lower, "upper": upper})
     ranges.sort(key=lambda item: item["lower"])
-    if any(left["upper"] >= right["lower"] for left, right in zip(ranges, ranges[1:])):
+    if any(left["upper"] >= right["lower"] for left, right in pairwise(ranges)):
         raise ValueError("Character ranges must not overlap")
     if sum(item["upper"] - item["lower"] + 1 for item in ranges) > 4096:
         raise ValueError("Character ranges may contain at most 4096 code points")

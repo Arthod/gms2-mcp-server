@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed CI lint findings with the pinned Ruff version, keeping `ValueError` for expected MCP tool errors.
 - Validated full sprite PNG data and duplicate room layer, instance, and placed-sprite names; rejected uneven sprite-sheet grids and oversized resized output.
 - Simplified tile-region reads and guarded writes to avoid throwaway grids and repeated room decoding; shared room-layer creation checks and removed a fixed tool count from the release smoke test.
 - Fixed room-order validation and lifecycle edits for nested room groups; clarified that Igor permission failures do not verify GML.

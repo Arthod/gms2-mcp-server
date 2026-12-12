@@ -1,6 +1,6 @@
 # GameMaker MCP Server
 
-A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for inspecting and editing GameMaker projects. It works with project metadata, GML, sprites, sounds, fonts, and Included Files without requiring the GameMaker IDE to stay open. The tools are small operations that an MCP client can combine: create a resource, set its properties, edit code, and place instances.
+A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for inspecting and editing GameMaker projects. It edits project metadata, GML, sprites, sounds, fonts, and Included Files without requiring the IDE to stay open. Each tool performs a focused operation that an MCP client can combine with others.
 
 **Status:** public alpha (`0.1.0`). The server supports a documented subset of GameMaker's project format. It is not affiliated with GameMaker or OpenAI. Use version control, inspect changes, and compile in GameMaker after editing. See [compatibility and known limits](docs/release-review.md).
 
@@ -13,7 +13,7 @@ Requirements: Python 3.10 or newer, a local GameMaker project, and an MCP client
 ```sh
 git clone https://github.com/Arthod/gms2-mcp-server.git
 cd gms2-mcp-server
-python -m pip install -e .
+python -m pip install .
 ```
 
 Add a stdio server entry to your MCP client. Configuration formats vary, but a typical JSON entry is:
@@ -58,7 +58,9 @@ The server does not decide game mechanics or generate art. An MCP client can use
 | Fonts | `create_font`, `inspect_font`, `set_font_family`, `set_font_size`, `set_font_style`, `set_font_antialiasing`, `set_font_character_ranges`, `set_font_texture_group` | Create and edit font resource settings and Unicode ranges. |
 | Asset Browser | `list_asset_groups`, `create_asset_group`, `move_resource_to_group`, `delete_empty_asset_group` | Manage nested Asset Browser groups without moving resource files. |
 | Resource lifecycle | `find_resource_references`, `preview_resource_renames`, `rename_resources`, `preview_resource_deletion`, `delete_resource` | Inspect references, preview renames or deletion, and remove an unused resource. |
-| Rooms | `create_room_from_layout`, `set_start_room`, `list_room_layers`, `create_room_layer`, `delete_empty_room_layer`, `set_room_layer_depth`, `set_room_layer_visibility`, `set_room_background`, `set_room_background_properties`, `list_instances`, `place_instance`, `move_instance`, `set_instance_scale`, `set_instance_rotation`, `move_instance_to_layer`, `remove_instance`, `list_sprite_elements`, `place_sprite_element`, `move_sprite_element`, `set_sprite_element_scale`, `set_sprite_element_rotation`, `move_sprite_element_to_layer`, `remove_sprite_element` | Build layers; place and edit instances or decorative sprites. |
+| Rooms and layers | `create_room_from_layout`, `set_start_room`, `list_room_layers`, `create_room_layer`, `delete_empty_room_layer`, `set_room_layer_depth`, `set_room_layer_visibility`, `set_room_background`, `set_room_background_properties` | Create rooms and edit their layers. |
+| Room instances | `list_instances`, `place_instance`, `move_instance`, `set_instance_scale`, `set_instance_rotation`, `move_instance_to_layer`, `remove_instance` | Place and edit object instances. |
+| Room graphics | `list_sprite_elements`, `place_sprite_element`, `move_sprite_element`, `set_sprite_element_scale`, `set_sprite_element_rotation`, `move_sprite_element_to_layer`, `remove_sprite_element` | Place and edit decorative sprites. |
 | Room cameras | `get_room_camera_settings`, `set_room_size`, `set_room_viewports_enabled`, `set_room_viewport_background_clear`, `set_room_display_buffer_clear`, `set_room_viewport_visibility`, `set_room_camera_view`, `set_room_viewport_rect`, `set_room_camera_follow_target`, `set_room_camera_follow_settings` | Inspect and edit room dimensions, camera views, viewport display, and object following. |
 
 ### Important behavior

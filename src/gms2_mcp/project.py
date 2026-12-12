@@ -21,26 +21,38 @@ from PIL import Image
 from .events import event_description, event_identity, event_spec
 from .fonts import font_family, font_metadata, font_ranges, font_size
 from .included_files import (
-    MAX_INCLUDED_BYTES, MAX_READ_TEXT_BYTES, included_entry, included_path, included_relative,
-    replacement_revision, source_bytes, text_diff,
+    MAX_INCLUDED_BYTES,
+    MAX_READ_TEXT_BYTES,
+    included_entry,
+    included_path,
+    included_relative,
+    replacement_revision,
+    source_bytes,
+    text_diff,
 )
 from .metadata import (
-    _atomic_write,
     _append_yy_array,
     _append_yy_array_source,
     _append_yy_arrays,
+    _atomic_write,
     _check_unchanged,
     _creating_directory,
     _read_text_with_bom,
-    _revision,
     _remove_yy_array_entry_source,
+    _revision,
     _write_gml,
     _write_many,
     _write_yy,
     _yy_bytes,
     read_yy,
 )
-from .sounds import PLAYBACK_MODES, sound_filename, sound_info, sound_metadata, sound_source
+from .sounds import (
+    PLAYBACK_MODES,
+    sound_filename,
+    sound_info,
+    sound_metadata,
+    sound_source,
+)
 from .sprites import (
     _check_pixel_budget,
     _cleanup_sprite_frames,
@@ -52,8 +64,13 @@ from .sprites import (
     sprite_metadata,
 )
 from .tilemaps import (
-    MAX_TILE_CELLS, TILE_INDEX_MASK, decode_tiles, encode_tiles,
-    tile_rectangle, tile_region_bounds, tileset_metadata,
+    MAX_TILE_CELLS,
+    TILE_INDEX_MASK,
+    decode_tiles,
+    encode_tiles,
+    tile_rectangle,
+    tile_region_bounds,
+    tileset_metadata,
 )
 
 
@@ -71,7 +88,7 @@ def _resource_name(name: str) -> str:
     return name
 
 
-def _finite_number(value: int | float, label: str) -> int | float:
+def _finite_number(value: float, label: str) -> int | float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"{label} must be a finite number")
     return value
@@ -220,7 +237,7 @@ class GameMakerProject:
         resources = read_yy(self.file).get("resources", [])
         if not isinstance(resources, list):
             # Invalid project metadata, not a caller type error.
-            raise ValueError(f"Invalid resources list in {self.file}")  # noqa: TRY004
+            raise ValueError(f"Invalid resources list in {self.file}")
         for entry in resources:
             if isinstance(entry, dict):
                 reference = entry.get("id", entry)

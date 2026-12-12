@@ -42,3 +42,6 @@ packages = ["src/gms2_mcp"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+ignore = ["TRY004"]  # Tool input errors intentionally use ValueError.

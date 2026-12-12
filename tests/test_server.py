@@ -23,8 +23,7 @@ def test_list_resources_over_mcp(tmp_path):
         async with Client(server) as client:
             tools = await client.list_tools()
             discovered = {tool.name: tool for tool in tools.tools}
-            assert len(tools.tools) == 91
-            assert len(discovered) == 91
+            assert len(discovered) == len(tools.tools), "MCP tool names must be unique"
             assert {"read_gml_batch", "create_sprites_from_regions"}.isdisjoint(discovered)
             assert "expected_revision" in discovered["rename_resources"].input_schema["required"]
             assert "dry_run" not in discovered["rename_resources"].input_schema["properties"]

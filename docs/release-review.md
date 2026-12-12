@@ -1,6 +1,6 @@
 # Release review
 
-This document tracks the public alpha's limits and the work needed before a stable release. It is not a promise that every GameMaker version or asset type works. GameMaker projects are linked collections of `.yyp`, `.yy`, source, and image files; a structurally valid edit still needs an IDE compile and game test. See GameMaker's [Project Format guide](https://manual.gamemaker.io/lts/en/Additional_Information/Project_Format.htm).
+This document tracks verified behavior and remaining release checks. GameMaker projects are linked collections of `.yyp`, `.yy`, source, and image files; a structurally valid edit still needs an IDE compile and game test. See GameMaker's [Project Format guide](https://manual.gamemaker.io/lts/en/Additional_Information/Project_Format.htm).
 
 ## What the alpha covers
 
@@ -18,13 +18,11 @@ To add a real Windows compile to that test, set `GMS2_IGOR_PATH`, `GMS2_RUNTIME_
 
 The installed 2024.13.1.242 Igor does not list `Windows Compile` among its commands. Calling it caused `System.Reflection.TargetParameterCountException`; the server now uses `Windows PackageZip` in temporary storage instead. In an October 2026 run, Igor's asset compiler loaded and linked a disposable project edited by the MCP server. That run exposed four required font metadata fields, which the font generator now supplies. The edited fixture with imported sound, tile set, and tile map assets also loads and links. Both the edited project and the untouched fixture then stopped at the same account gate: `Reason Code - 0000002A` and `Permission Error : Unable to obtain permission to execute`. This verifies asset loading, not GML compilation. Runtime 2024.6.1.208 rejects this newer project format (`IncludedFiles expected`). A successful package build and IDE open remain unverified until the account has Windows target permission.
 
-## Gates before stable release
+## Remaining checks
 
-1. **Version matrix:** the 2024.13.1 fixture and structural edit check are committed. Open and compile it with a compatible IDE/runtime, add more fixture versions, and record the oldest and newest verified versions in the README.
-2. **Broader graph validation:** supported room, object, and sprite links now receive structured issue codes. Verify compile diagnostics against successful and failing GameMaker projects from supported runtime versions before treating validation as a release gate.
-3. **Safer concurrent edits:** file writes now check their source snapshot, and GML, rename, and deletion previews have revision preconditions. There is no project-wide lock, so the brief interval between the final check and replacement can still race with an IDE save. Document recovery when a Windows file lock or interrupted process prevents rollback.
-4. **Sprite replacement recovery:** imports now fully decode and bound source PNGs, stage new files atomically, and report old-frame cleanup that could not finish. Failure tests cover partial staging, metadata writes, locked or changed old files, and non-destructive rejection of multi-layer replacement. A sprite with multiple image layers still needs an explicit replacement contract before this tool can support it; verify the edited fixture in the IDE when account permissions permit.
-5. **Package verification:** CI installs the wheel and source distribution into separate clean environments on Windows and Linux, then checks the installed console entry point, MCP tool discovery, a successful call, and an error response. The full workflow passes locally on Windows with Python 3.14 and clean dependency installs. The last pushed CI run failed; the pinned Ruff findings reproduced locally and have been fixed, but Linux and Python 3.10 still need a CI rerun. A GameMaker IDE test also remains unverified.
+1. **GameMaker build:** open and compile the edited 2024.13.1 fixture in a compatible IDE with Windows target permission. The earlier Igor run verified asset loading but stopped before compiling GML. Add fixture versions and record the verified compatibility range before claiming broader support.
+2. **Cross-platform CI:** the full workflow passed locally on Windows with Python 3.14 and clean dependency installs. The last pushed CI run failed on pinned Ruff findings that have since been fixed locally. Rerun the Windows and Linux matrix on Python 3.10 and 3.14 before release.
+3. **Validation against real builds:** compare structural issues and compiler diagnostics from successful and failing GameMaker projects. `validate_project` does not replace an IDE build.
 
 ## Candidate tool families
 

@@ -2,9 +2,9 @@
 
 A local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for inspecting and editing GameMaker projects. It edits project metadata, GML, sprites, sounds, fonts, and Included Files without requiring the IDE to stay open. Each tool performs a focused operation that an MCP client can combine with others.
 
-**Status:** public alpha (`0.1.0`). The server supports a documented subset of GameMaker's project format. It is not affiliated with GameMaker or OpenAI. Use version control, inspect changes, and compile in GameMaker after editing. See [compatibility and known limits](docs/release-review.md).
+**Status:** `0.1.0` alpha, preparing for its first public release. The server supports a documented subset of GameMaker's project format. It is not affiliated with GameMaker or OpenAI. Use version control, inspect changes, and compile in GameMaker after editing. See [compatibility and known limits](docs/release-review.md).
 
-The [MCP protocol audit](docs/mcp-audit.md) records the checked transport, tool, error, and security behavior, along with remaining limits.
+The [MCP protocol audit](docs/mcp-audit.md) records checked transport, tool, error, and security behavior.
 
 ## Install
 

@@ -1805,6 +1805,42 @@ def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
     assert project.get_resource("spr_small")["metadata"]["width"] == 4
 
 
+@pytest.mark.parametrize("change", ["concurrent_edit", "nine_slice"])
+def test_resize_sprite_rejects_unsafe_dimension_changes(tmp_path, monkeypatch, change):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    source = tmp_path / "source.png"
+    Image.new("RGBA", (8, 8), (255, 0, 0, 255)).save(source)
+    resource = project.create_sprite("spr_small", [str(source)], fps=8)
+    metadata_path = tmp_path / resource["path"]
+    original_images = {path: path.read_bytes() for path in metadata_path.parent.rglob("*.png")}
+    if change == "nine_slice":
+        metadata = read_yy(metadata_path)
+        metadata["nineSlice"] = {"enabled": True, "left": 3, "right": 3, "top": 3, "bottom": 3}
+        metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+        expected_metadata = metadata_path.read_bytes()
+        error = "Nine Slice"
+    else:
+        resize = Image.Image.resize
+        expected_metadata = None
+
+        def resize_after_edit(image, *args, **kwargs):
+            nonlocal expected_metadata
+            if expected_metadata is None:
+                project.set_sprite_origin("spr_small", 1, 2)
+                expected_metadata = metadata_path.read_bytes()
+            return resize(image, *args, **kwargs)
+
+        monkeypatch.setattr(Image.Image, "resize", resize_after_edit)
+        error = "File changed since it was read"
+
+    with pytest.raises(ValueError, match=error):
+        project.resize_sprite("spr_small", 4, 4)
+    assert metadata_path.read_bytes() == expected_metadata
+    assert {path: path.read_bytes() for path in original_images} == original_images
+
+
 def test_create_sprite_resizes_import_without_changing_source(tmp_path):
     from PIL import Image
 

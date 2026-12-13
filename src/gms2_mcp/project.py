@@ -1656,7 +1656,7 @@ class GameMakerProject:
         if len(tracks) != 1:
             raise ValueError("Frame replacement requires exactly one sprite frames track")
         if old.get("nineSlice") is not None and (width, height) != (old["width"], old["height"]):
-            raise ValueError("Resize a nine-slice sprite separately before replacing frames")
+            raise ValueError("Replacement frames must keep the dimensions of a sprite with Nine Slice settings")
         frame_ids = [str(uuid.uuid4()) for _ in sources]
         new_frames = sprite_metadata(name, width, height, frame_ids,
                                      old["sequence"]["playbackSpeed"])
@@ -1720,6 +1720,8 @@ class GameMakerProject:
         sprite, data = self._typed_resource_data(name, "GMSprite")
         path = self._inside_project(sprite["path"])
         old_width, old_height = data["width"], data["height"]
+        if data.get("nineSlice") is not None and (width, height) != (old_width, old_height):
+            raise ValueError("Cannot change dimensions of a sprite with Nine Slice settings")
         frame_ids = [frame["name"] for frame in data["frames"]]
         layer_ids = [layer["name"] for layer in data["layers"]]
         if not frame_ids or not layer_ids or any(
@@ -1750,7 +1752,9 @@ class GameMakerProject:
                     resized.save(output, format="PNG")
                     images[source] = output.getvalue()
 
-        bom, metadata, metadata_original = _read_text_with_bom(path)
+        metadata_original = data.original
+        bom = b"\xef\xbb\xbf" if metadata_original.startswith(b"\xef\xbb\xbf") else b""
+        metadata = metadata_original.decode("utf-8-sig")
         numbers = _scaled_sprite_geometry(data, width, height)
         if mode == MASK_MODES["automatic"]:
             bounds = inclusive_mask_bounds(frame_boxes)

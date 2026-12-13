@@ -67,7 +67,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 
 ### Important behavior
 
-- Creation tools do not silently assign art, code, or room content. `create_room_from_layout` copies supported settings and layer structure but leaves instances and background sprites empty.
+- `create_room_from_layout` copies supported settings and layer structure. The new room starts with empty layers and no creation code.
 - Sprite creation requires an explicit FPS. Imported sprites start with centered origins. PNG frames must share a size; sheet dimensions must divide evenly into their grid, and frames are imported row-major. Transparent trimming uses one shared crop. Resizing uses nearest-neighbor sampling.
 - Sprite imports fully decode PNGs before publishing them and limit source and output frames to 32 million decoded pixels. Resizing uses the same output limit. `replace_sprite_frames` supports sprites with one image layer; a sprite with multiple layers is rejected without changing it. Replacement stages new frame files before switching metadata. If old files are locked or changed during cleanup, the result lists them in `cleanup_pending`; the new frames remain active.
 - Tile sets use a single-frame sprite arranged in equal-size cells. Tile values include GameMaker's transform bits; index 0 is empty. Tile maps are limited to 262144 cells, and reads or writes to 4096 cells per call. Preview a tile region and pass its `revision` to `write_tile_region` to reject intervening room edits. Animated tiles, auto-tiles, custom spacing, and tile set resizing are not yet supported.

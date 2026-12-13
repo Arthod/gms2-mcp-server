@@ -135,6 +135,43 @@ def test_missing_room_and_instance_creation_code(tmp_path: Path) -> None:
     ]
 
 
+def test_copy_room_layout_omits_creation_code(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    original = project.root / "rooms" / "rm_second"
+    before = {path.name: path.read_bytes() for path in original.iterdir()}
+    project.create_room_from_layout("rm_copy", "rm_second")
+    copy = project.root / "rooms" / "rm_copy"
+    assert read_yy(copy / "rm_copy.yy")["creationCodeFile"] == ""
+    assert project.list_instances("rm_copy") == []
+    assert not list(copy.glob("*.gml"))
+    assert {path.name: path.read_bytes() for path in original.iterdir()} == before
+
+
+def test_reparent_preserves_overrides_on_descendants(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    project.create_object("obj_grandchild")
+    project.set_object_parent("obj_grandchild", "obj_marker")
+    grandchild_path = project.root / "objects" / "obj_grandchild" / "obj_grandchild.yy"
+    grandchild = read_yy(grandchild_path)
+    grandchild["overriddenProperties"] = [{
+        "objectId": {"name": "obj_base", "path": "objects/obj_base/obj_base.yy"},
+        "propertyId": {"name": "marker_speed", "path": "objects/obj_base/obj_base.yy"},
+        "value": "3",
+    }]
+    grandchild_path.write_text(json.dumps(grandchild), encoding="utf-8")
+    marker_path = project.root / "objects" / "obj_marker" / "obj_marker.yy"
+    original = marker_path.read_bytes()
+    with pytest.raises(ValueError, match="orphan.*obj_grandchild"):
+        project.set_object_parent("obj_marker", None)
+    assert marker_path.read_bytes() == original
+
+    project.create_object("obj_intermediate")
+    project.set_object_parent("obj_intermediate", "obj_base")
+    project.set_object_parent("obj_marker", "obj_intermediate")
+    assert read_yy(marker_path)["parentObjectId"]["name"] == "obj_intermediate"
+    assert read_yy(grandchild_path)["overriddenProperties"] == grandchild["overriddenProperties"]
+
+
 def test_existing_object_inheritance_cycle_is_reported(tmp_path: Path) -> None:
     project = _edited_fixture(tmp_path)
     base_file = project.root / "objects" / "obj_base" / "obj_base.yy"

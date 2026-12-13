@@ -385,7 +385,7 @@ def create_object(project_file: str, name: str) -> dict[str, Any]:
 
 @project_tool(annotations=WRITE)
 def create_room_from_layout(project_file: str, name: str, template_room_name: str) -> dict[str, Any]:
-    """Copy room settings and layers, leaving instances and background sprites empty."""
+    """Copy room settings and layers without creation code or placed assets."""
     return GameMakerProject(project_file).create_room_from_layout(name, template_room_name)
 
 

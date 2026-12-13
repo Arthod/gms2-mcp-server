@@ -1813,11 +1813,38 @@ class GameMakerProject:
         conflicts = inherited.intersection(item["name"] for item in metadata.get("properties", []))
         if conflicts:
             raise ValueError(f"Object already defines inherited variables: {', '.join(sorted(conflicts))}")
-        if metadata.get("overriddenProperties"):
-            valid_paths = {ref["path"] for ref, _ in ancestors}
-            if any(item.get("propertyId", {}).get("path") not in valid_paths
-                   for item in metadata["overriddenProperties"]):
-                raise ValueError("Changing the parent would orphan inherited variable overrides")
+        children: dict[str, list[tuple[dict, dict]]] = {}
+        for ref in self._resource_references():
+            if not isinstance(ref.get("path"), str) or not isinstance(ref.get("name"), str):
+                continue
+            child = read_yy(self._inside_project(ref["path"]))
+            if child.get("resourceType") != "GMObject":
+                continue
+            child_parent = child.get("parentObjectId")
+            if isinstance(child_parent, dict) and isinstance(child_parent.get("path"), str):
+                children.setdefault(child_parent["path"], []).append((ref, child))
+
+        definitions = {ref["path"]: {item["name"] for item in ancestor.get("properties", [])}
+                       for ref, ancestor in ancestors}
+        pending = [(obj, metadata, definitions)]
+        visited: set[str] = set()
+        while pending:
+            ref, current, inherited_definitions = pending.pop()
+            if ref["path"] in visited:
+                raise ValueError(f"Object inheritance is cyclic or ambiguous at {ref['name']}")
+            visited.add(ref["path"])
+            for item in current.get("overriddenProperties", []):
+                variable = item.get("propertyId")
+                if (not isinstance(variable, dict)
+                        or not isinstance(variable.get("path"), str)
+                        or not isinstance(variable.get("name"), str)
+                        or variable["name"] not in inherited_definitions.get(variable["path"], ())):
+                    raise ValueError(f"Changing the parent would orphan an inherited variable override on {ref['name']}")
+            descendants = children.get(ref["path"], [])
+            if descendants:
+                available = {**inherited_definitions,
+                             ref["path"]: {item["name"] for item in current.get("properties", [])}}
+                pending.extend((child_ref, child, available) for child_ref, child in descendants)
         metadata["parentObjectId"] = parent
         _write_yy(self._inside_project(obj["path"]), metadata)
         return {"object": object_name, "parent": parent_name}
@@ -2228,11 +2255,9 @@ class GameMakerProject:
                 "stretch": layer.get("stretch"), "colour": layer.get("colour")}
 
     def create_room_from_layout(self, name: str, template_room_name: str) -> dict[str, str]:
-        """Copy room settings and layer structure without instances or background sprites."""
+        """Copy room settings and layer structure without creation code or placed assets."""
         path = self._new_resource_directory(name, "rooms")
         _, template = self._room(template_room_name)
-        if template.get("creationCodeFile"):
-            raise ValueError("Template room must have no creation code")
         if template.get("parentRoom") is not None:
             raise ValueError("Inherited rooms cannot be used as templates")
         for _, layer, _ in _room_layers(template.get("layers", [])):
@@ -2240,6 +2265,7 @@ class GameMakerProject:
                 "GMRInstanceLayer", "GMRBackgroundLayer", "GMRAssetLayer", "GMRTileLayer",
             }:
                 raise ValueError("Template room contains an unsupported layer type")
+        template["creationCodeFile"] = ""
         template["instanceCreationOrder"] = []
         for _, layer, _ in _room_layers(template["layers"]):
             if layer["resourceType"] == "GMRInstanceLayer":

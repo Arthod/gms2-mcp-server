@@ -12,6 +12,7 @@ Planned first public alpha of the local GameMaker MCP server.
 - Edit room and instance creation code and reorder instances at startup.
 - Assign or clear an object's separate collision sprite.
 - Clear object display sprites and room background sprites, and detect missing room and instance creation code.
+- Recalculate automatic collision bounds from the updated pixels when replacing sprite frames.
 - Import and edit sprites, fonts, sounds, tile maps, and Included Files with focused tools.
 - Preview resource renames and deletion, then apply them with revision checks.
 - Run a selected local Windows Igor runtime and return build diagnostics without launching the game.

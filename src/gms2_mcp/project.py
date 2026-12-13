@@ -1648,6 +1648,15 @@ class GameMakerProject:
             _write_sprite_frames(
                 path.parent, sources, frame_ids, layer_id, source_size, target_size, crop_bounds
             )
+            mode = old.get("bboxMode", MASK_MODES["automatic"])
+            if mode == MASK_MODES["automatic"]:
+                bounds = automatic_mask_bounds(path.parent, old, old.get("collisionTolerance", 0))
+            elif mode == MASK_MODES["full_image"]:
+                bounds = [0, 0, width - 1, height - 1]
+            else:
+                bounds = None
+            if bounds is not None:
+                old.update({f"bbox_{edge}": value for edge, value in zip(MASK_EDGES, bounds)})
             _write_yy(path, old)
         except Exception as exc:
             pending = _cleanup_sprite_frames(path.parent, frame_ids, [layer_id])

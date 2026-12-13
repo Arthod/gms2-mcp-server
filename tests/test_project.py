@@ -1536,6 +1536,38 @@ def test_replace_sprite_frames_preserves_custom_origin(tmp_path):
     assert (sprite["sequence"]["xorigin"], sprite["sequence"]["yorigin"]) == (6, 20)
 
 
+@pytest.mark.parametrize(("mode", "size", "expected"), [
+    ("automatic", 8, (2, 1, 6, 6)),
+    ("automatic", 16, (4, 2, 13, 13)),
+    ("manual", 16, (2, 2, 5, 5)),
+    ("full_image", 16, (0, 0, 15, 15)),
+])
+def test_replace_sprite_frames_updates_mask_bounds(tmp_path, mode, size, expected):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    original = tmp_path / "original.png"
+    Image.new("RGBA", (8, 8), (255, 255, 255, 255)).save(original)
+    project.create_sprite("spr_mask", [str(original)], fps=8)
+    project.set_sprite_collision_mask("spr_mask", "precise", mode,
+                                      [1, 1, 2, 2] if mode == "manual" else None, 100)
+
+    frames = []
+    for index, box in enumerate(((2, 1, 4, 3), (5, 4, 7, 7))):
+        frame = Image.new("RGBA", (8, 8))
+        frame.paste((255, 255, 255, 255), box)
+        frame.putpixel((0, 0), (255, 255, 255, 100))
+        source = tmp_path / f"frame{index}.png"
+        frame.save(source)
+        frames.append(str(source))
+
+    project.replace_sprite_frames("spr_mask", frames, target_width=size, target_height=size)
+    sprite = project.get_resource("spr_mask")["metadata"]
+    assert tuple(sprite[f"bbox_{edge}"] for edge in ("left", "top", "right", "bottom")) == expected
+    assert sprite["collisionTolerance"] == 100
+    assert sprite["collisionKind"] == 0
+
+
 def test_replace_sprite_frames_removes_partial_staging_on_write_failure(tmp_path, monkeypatch):
     from PIL import Image
 

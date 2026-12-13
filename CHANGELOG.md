@@ -8,6 +8,7 @@ Planned first public alpha of the local GameMaker MCP server.
 
 - Inspect resources and validate project references, room order, asset links, and imported files.
 - Read and replace GML; create and edit scripts, objects, events, rooms, layers, instances, cameras, and Asset Browser groups.
+- Set object parents, define object variables and edit their defaults, and configure bitmap sprite collision masks.
 - Import and edit sprites, fonts, sounds, tile maps, and Included Files with focused tools.
 - Preview resource renames and deletion, then apply them with revision checks.
 - Run a selected local Windows Igor runtime and return build diagnostics without launching the game.

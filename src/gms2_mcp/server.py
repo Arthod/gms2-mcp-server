@@ -11,7 +11,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from .compiler import compile_project as run_compile
+from .object_variables import VariableType, VariableValue
 from .project import GameMakerProject
+from .sprites import MaskMode, MaskShape
 
 server = MCPServer("gms2-mcp-server")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
@@ -243,6 +245,15 @@ def write_tile_region(
 def set_sprite_origin(project_file: str, name: str, x: int, y: int) -> dict[str, Any]:
     """Set a sprite's origin in native pixel coordinates, such as its map-pin tip."""
     return GameMakerProject(project_file).set_sprite_origin(name, x, y)
+
+
+@project_tool(annotations=SET)
+def set_sprite_collision_mask(
+    project_file: str, name: str, shape: MaskShape, mode: MaskMode,
+    bounds: list[int] | None = None, tolerance: int | None = None,
+) -> dict[str, Any]:
+    """Set a bitmap sprite's mask. Manual bounds are inclusive [left, top, right, bottom]."""
+    return GameMakerProject(project_file).set_sprite_collision_mask(name, shape, mode, bounds, tolerance)
 
 
 @project_tool(annotations=READ_ONLY)
@@ -593,6 +604,31 @@ def resize_sprite(project_file: str, name: str, width: int, height: int) -> dict
 def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> dict[str, Any]:
     """Assign a sprite resource to a GameMaker object."""
     return GameMakerProject(project_file).set_object_sprite(object_name, sprite_name)
+
+
+@project_tool(annotations=SET)
+def set_object_parent(project_file: str, object_name: str, parent_name: str | None) -> dict[str, Any]:
+    """Set the parent object for inheritance, or pass null to clear it."""
+    return GameMakerProject(project_file).set_object_parent(object_name, parent_name)
+
+
+@project_tool(annotations=WRITE)
+def create_object_variable(
+    project_file: str, object_name: str, variable_name: str, variable_type: VariableType,
+    value: VariableValue,
+) -> dict[str, Any]:
+    """Define one variable on an object. Use plain text for strings and GML text for expressions."""
+    return GameMakerProject(project_file).create_object_variable(
+        object_name, variable_name, variable_type, value
+    )
+
+
+@project_tool(annotations=SET)
+def set_object_variable_default(
+    project_file: str, object_name: str, variable_name: str, value: VariableValue,
+) -> dict[str, Any]:
+    """Change the default of a variable defined directly on an object, preserving its type and options."""
+    return GameMakerProject(project_file).set_object_variable_default(object_name, variable_name, value)
 
 
 @project_tool(annotations=WRITE)

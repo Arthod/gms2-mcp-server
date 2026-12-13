@@ -2,17 +2,46 @@
 
 from __future__ import annotations
 
+import re
 import struct
 import uuid
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from PIL import Image
 
 from .metadata import _atomic_write, _check_unchanged
 
 _MAX_DECODED_PIXELS = 32_000_000
+MaskShape = Literal["precise", "rectangle", "ellipse", "diamond", "precise_per_frame", "rotated_rectangle"]
+MaskMode = Literal["automatic", "full_image", "manual"]
+MASK_SHAPES = {"precise": 0, "rectangle": 1, "ellipse": 2, "diamond": 3,
+               "precise_per_frame": 4, "rotated_rectangle": 5}
+MASK_MODES = {"automatic": 0, "full_image": 1, "manual": 2}
+MASK_EDGES = ("left", "top", "right", "bottom")
+
+
+def automatic_mask_bounds(directory: Path, data: dict[str, Any], tolerance: int) -> list[int]:
+    width, height = data["width"], data["height"]
+    frames = data.get("frames", [])
+    _check_pixel_budget(width, height, len(frames))
+    bounds = []
+    for frame in frames:
+        frame_id = frame.get("name", "")
+        if not isinstance(frame_id, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", frame_id):
+            raise ValueError("Sprite contains an invalid frame identifier")
+        with Image.open(directory / f"{frame_id}.png") as image:
+            if image.size != (width, height):
+                raise ValueError(f"Sprite frame has unexpected size: {frame_id}")
+            alpha = image.convert("RGBA").getchannel("A")
+            box = alpha.point([255 if level > tolerance else 0 for level in range(256)]).getbbox()
+            if box:
+                bounds.append(box)
+    if not bounds:
+        return [0, 0, 0, 0]
+    return [min(box[0] for box in bounds), min(box[1] for box in bounds),
+            max(box[2] for box in bounds) - 1, max(box[3] for box in bounds) - 1]
 
 
 def _check_pixel_budget(width: int, height: int, frames: int) -> None:
@@ -237,13 +266,15 @@ def _sprite_import_dimensions(
 
 def _scaled_sprite_geometry(data: dict[str, Any], width: int, height: int) -> dict[str, int | float]:
     old_width, old_height = data["width"], data["height"]
+    left = min(width - 1, round(data["bbox_left"] * width / old_width))
+    top = min(height - 1, round(data["bbox_top"] * height / old_height))
     return {
         "width": width, "height": height,
         "seqWidth": float(width), "seqHeight": float(height),
         "xorigin": min(width - 1, round(data["sequence"]["xorigin"] * width / old_width)),
         "yorigin": min(height - 1, round(data["sequence"]["yorigin"] * height / old_height)),
-        "bbox_left": round(data["bbox_left"] * width / old_width),
-        "bbox_right": min(width - 1, round((data["bbox_right"] + 1) * width / old_width) - 1),
-        "bbox_top": round(data["bbox_top"] * height / old_height),
-        "bbox_bottom": min(height - 1, round((data["bbox_bottom"] + 1) * height / old_height) - 1),
+        "bbox_left": left,
+        "bbox_right": max(left, min(width - 1, round((data["bbox_right"] + 1) * width / old_width) - 1)),
+        "bbox_top": top,
+        "bbox_bottom": max(top, min(height - 1, round((data["bbox_bottom"] + 1) * height / old_height) - 1)),
     }

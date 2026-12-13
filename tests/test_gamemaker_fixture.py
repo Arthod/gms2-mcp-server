@@ -28,11 +28,15 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     Image.new("RGBA", (16, 16), (220, 80, 60, 255)).save(frame)
     project.create_sprite("spr_marker", [str(frame)], 1)
     assert project.replace_sprite_frames("spr_marker", [str(frame)])["cleanup_pending"] == []
+    project.set_sprite_collision_mask("spr_marker", "rotated_rectangle", "manual", [1, 2, 13, 14])
     project.create_tileset("ts_fixture", "spr_marker", 8, 8)
+    project.create_object("obj_base")
+    project.create_object_variable("obj_base", "marker_speed", "integer", 0)
     project.create_object("obj_marker")
+    project.set_object_parent("obj_marker", "obj_base")
     project.set_object_sprite("obj_marker", "spr_marker")
     project.create_object_event("obj_marker", "Create")
-    project.set_object_event_code("obj_marker", "Create", "image_speed = 0;\n")
+    project.set_object_event_code("obj_marker", "Create", "image_speed = marker_speed;\n")
     project.create_object_event("obj_marker", "Gesture", 64)
     project.set_object_event_code("obj_marker", "Gesture", "image_alpha = 1;\n", 64)
 
@@ -73,7 +77,7 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     room = read_yy(destination / "rooms" / "rm_fixture" / "rm_fixture.yy")
     assert room["instanceCreationOrder"][0]["name"] == instance["name"]
     assert read_yy(destination / "objects" / "obj_marker" / "obj_marker.yy")["spriteId"]["name"] == "spr_marker"
-    assert (destination / "objects" / "obj_marker" / "Create_0.gml").read_text().strip() == "image_speed = 0;"
+    assert (destination / "objects" / "obj_marker" / "Create_0.gml").read_text().strip() == "image_speed = marker_speed;"
     assert (destination / "objects" / "obj_marker" / "Gesture_64.gml").read_text().strip() == "image_alpha = 1;"
     assert project.inspect_sound("snd_fixture")["actual_duration"] == pytest.approx(0.1)
     return project

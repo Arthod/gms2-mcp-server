@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mcp import Client, StdioServerParameters
+from PIL import Image
 
 from gms2_mcp.project import GameMakerProject
 from gms2_mcp.server import server
@@ -198,5 +199,48 @@ def test_stdio_entry_point_exposes_tools_and_errors(tmp_path):
             )
             assert error.is_error
             assert "Resource not found: missing" in error.content[0].text
+
+    asyncio.run(call_server())
+
+
+def test_object_inheritance_variables_and_sprite_masks_over_mcp(tmp_path):
+    project_file = tmp_path / "demo.yyp"
+    project_file.write_text('{"resources": []}', encoding="utf-8")
+    frame = tmp_path / "frame.png"
+    image = Image.new("RGBA", (8, 8))
+    image.paste((255, 255, 255, 255), (1, 2, 5, 6))
+    image.putpixel((7, 7), (255, 255, 255, 12))
+    image.save(frame)
+    project = GameMakerProject(project_file)
+    project.create_object("obj_base")
+    project.create_object("obj_child")
+    project.create_sprite("spr_mask", [str(frame)], 1)
+
+    async def call_server():
+        async with Client(server) as client:
+            async def call(tool, **args):
+                return await client.call_tool(tool, {"project_file": str(project_file), **args})
+
+            assert not (await call("set_object_parent", object_name="obj_child",
+                                   parent_name="obj_base")).is_error
+            cycle = await call("set_object_parent", object_name="obj_base", parent_name="obj_child")
+            assert cycle.is_error and "cycle" in cycle.content[0].text
+            args = {"object_name": "obj_base", "variable_name": "enabled"}
+            assert not (await call("create_object_variable", **args,
+                                   variable_type="boolean", value=False)).is_error
+            assert (await call("create_object_variable", object_name="obj_child", variable_name="enabled",
+                               variable_type="boolean", value=False)).is_error
+            changed = await call("set_object_variable_default", **args, value=True)
+            assert not changed.is_error and changed.structured_content["value"] == "1"
+            assert (await call("set_object_variable_default", **args, value=1)).is_error
+            assert not (await call("set_object_parent", object_name="obj_child", parent_name=None)).is_error
+
+            mask = await call("set_sprite_collision_mask", name="spr_mask", shape="precise",
+                              mode="automatic", tolerance=20)
+            assert not mask.is_error and mask.structured_content["bounds"] == [1, 2, 4, 5]
+            assert (await call("set_sprite_collision_mask", name="spr_mask", shape="rectangle",
+                               mode="manual", bounds=[0, 0, 8, 7])).is_error
+            metadata = (await call("get_resource", name="spr_mask")).structured_content["metadata"]
+            assert (metadata["collisionKind"], metadata["bboxMode"], metadata["bbox_right"]) == (0, 0, 4)
 
     asyncio.run(call_server())

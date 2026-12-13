@@ -46,6 +46,13 @@ from .metadata import (
     _yy_bytes,
     read_yy,
 )
+from .object_variables import (
+    TYPE_NAMES,
+    VariableType,
+    VariableValue,
+    variable_metadata,
+    variable_value,
+)
 from .sounds import (
     PLAYBACK_MODES,
     sound_filename,
@@ -54,12 +61,18 @@ from .sounds import (
     sound_source,
 )
 from .sprites import (
+    MASK_EDGES,
+    MASK_MODES,
+    MASK_SHAPES,
+    MaskMode,
+    MaskShape,
     _check_pixel_budget,
     _cleanup_sprite_frames,
     _scaled_sprite_geometry,
     _sprite_import_dimensions,
     _sprite_inputs,
     _write_sprite_frames,
+    automatic_mask_bounds,
     png_size,
     sprite_metadata,
 )
@@ -1154,6 +1167,39 @@ class GameMakerProject:
         _write_yy(self._inside_project(sprite["path"]), data)
         return {"name": name, "x": x, "y": y}
 
+    def set_sprite_collision_mask(
+        self, name: str, shape: MaskShape, mode: MaskMode,
+        bounds: list[int] | None = None, tolerance: int | None = None,
+    ) -> dict[str, Any]:
+        sprite, data = self._typed_resource_data(name, "GMSprite")
+        if data.get("type", 0) != 0:
+            raise ValueError("Collision mask editing requires a bitmap sprite")
+        if shape not in MASK_SHAPES or mode not in MASK_MODES:
+            raise ValueError("Unknown collision mask shape or bounds mode")
+        if tolerance is None:
+            tolerance = data.get("collisionTolerance", 0)
+        if type(tolerance) is not int or not 0 <= tolerance <= 255:
+            raise ValueError("Collision mask tolerance must be an integer from 0 to 255")
+
+        width, height = data["width"], data["height"]
+        path = self._inside_project(sprite["path"])
+        if mode == "manual":
+            if bounds is None or len(bounds) != 4 or any(type(edge) is not int for edge in bounds):
+                raise ValueError("Manual bounds require four integer edges: left, top, right, bottom")
+            left, top, right, bottom = bounds
+            if not (0 <= left <= right < width and 0 <= top <= bottom < height):
+                raise ValueError("Manual collision bounds must be ordered and inside the sprite")
+        else:
+            if bounds is not None:
+                raise ValueError("Explicit bounds are only accepted in manual mode")
+            bounds = ([0, 0, width - 1, height - 1] if mode == "full_image"
+                      else automatic_mask_bounds(path.parent, data, tolerance))
+        data.update(bboxMode=MASK_MODES[mode], collisionKind=MASK_SHAPES[shape],
+                    collisionTolerance=tolerance)
+        data.update({f"bbox_{edge}": value for edge, value in zip(MASK_EDGES, bounds)})
+        _write_yy(path, data)
+        return {"name": name, "shape": shape, "mode": mode, "bounds": bounds, "tolerance": tolerance}
+
     def read_gml(self, relative_path: str) -> str:
         """Read a GML file within the project."""
         return self._gml_file(relative_path).read_text(encoding="utf-8-sig")
@@ -1648,6 +1694,79 @@ class GameMakerProject:
         metadata["spriteId"] = {"name": sprite_name, "path": sprite["path"]}
         _write_yy(path, metadata)
         return {"object": object_name, "sprite": sprite_name}
+
+    def _object_ancestors(self, parent_name: str | None, object_name: str) -> Iterator[tuple[dict, dict]]:
+        seen = {object_name}
+        while parent_name is not None:
+            if parent_name in seen:
+                raise ValueError(f"Object inheritance cycle involving {parent_name}")
+            seen.add(parent_name)
+            ref, metadata = self._typed_resource_data(parent_name, "GMObject")
+            yield ref, metadata
+            parent = metadata.get("parentObjectId")
+            parent_name = parent["name"] if parent else None
+
+    def set_object_parent(self, object_name: str, parent_name: str | None) -> dict[str, Any]:
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
+        ancestors = list(self._object_ancestors(parent_name, object_name))
+        parent = ancestors[0][0] if ancestors else None
+        if parent == metadata.get("parentObjectId"):
+            return {"object": object_name, "parent": parent_name}
+        inherited = {item["name"] for _, ancestor in ancestors for item in ancestor.get("properties", [])}
+        conflicts = inherited.intersection(item["name"] for item in metadata.get("properties", []))
+        if conflicts:
+            raise ValueError(f"Object already defines inherited variables: {', '.join(sorted(conflicts))}")
+        if metadata.get("overriddenProperties"):
+            valid_paths = {ref["path"] for ref, _ in ancestors}
+            if any(item.get("propertyId", {}).get("path") not in valid_paths
+                   for item in metadata["overriddenProperties"]):
+                raise ValueError("Changing the parent would orphan inherited variable overrides")
+        metadata["parentObjectId"] = parent
+        _write_yy(self._inside_project(obj["path"]), metadata)
+        return {"object": object_name, "parent": parent_name}
+
+    def _object_variable_default(self, kind: str, value: VariableValue) -> str:
+        stored = variable_value(kind, value)
+        if kind == "asset" and stored != "-1" and self._resource_reference(stored) is None:
+            raise ValueError(f"Resource not found: {stored}")
+        return stored
+
+    def create_object_variable(
+        self, object_name: str, variable_name: str, variable_type: VariableType, value: VariableValue,
+    ) -> dict[str, Any]:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", variable_name):
+            raise ValueError("Object variable names must be GML identifiers")
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
+        properties = metadata.setdefault("properties", [])
+        parent = metadata.get("parentObjectId")
+        ancestors = self._object_ancestors(parent["name"] if parent else None, object_name)
+        if (any(item["name"] == variable_name for item in properties)
+                or any(item["name"] == variable_name for _, ancestor in ancestors
+                       for item in ancestor.get("properties", []))):
+            raise ValueError(f"Object variable already defined or inherited: {variable_name}")
+        stored = self._object_variable_default(variable_type, value)
+        properties.append(variable_metadata(variable_name, variable_type, stored))
+        _write_yy(self._inside_project(obj["path"]), metadata)
+        return {"object": object_name, "variable": variable_name, "type": variable_type, "value": stored}
+
+    def set_object_variable_default(
+        self, object_name: str, variable_name: str, value: VariableValue,
+    ) -> dict[str, Any]:
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
+        variables = [item for item in metadata.get("properties", []) if item["name"] == variable_name]
+        if len(variables) != 1:
+            raise ValueError(f"Expected one locally defined object variable: {variable_name}")
+        variable = variables[0]
+        kind = TYPE_NAMES.get(variable.get("varType"))
+        if kind is None:
+            raise ValueError("This object variable type is not supported")
+        stored = self._object_variable_default(kind, value)
+        if (kind in {"integer", "real"} and variable.get("rangeEnabled")
+                and not variable["rangeMin"] <= value <= variable["rangeMax"]):
+            raise ValueError("Default must be within the object's configured variable range")
+        variable["value"] = stored
+        _write_yy(self._inside_project(obj["path"]), metadata)
+        return {"object": object_name, "variable": variable_name, "type": kind, "value": stored}
 
     def list_object_events(self, object_name: str) -> list[dict[str, Any]]:
         """List an object's events and their source-file status."""

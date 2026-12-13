@@ -1287,8 +1287,9 @@ class GameMakerProject:
         return {"name": name, "shape": shape, "mode": mode, "bounds": bounds, "tolerance": tolerance}
 
     def read_gml(self, relative_path: str) -> str:
-        """Read a GML file within the project."""
-        return self._gml_file(relative_path).read_text(encoding="utf-8-sig")
+        """Read GML with its original line endings and without a UTF-8 BOM."""
+        _, source, _ = _read_text_with_bom(self._gml_file(relative_path))
+        return source
 
     def replace_gml(self, relative_path: str, old: str, new: str) -> dict[str, str]:
         """Replace one exact GML snippet, preserving its surrounding formatting."""

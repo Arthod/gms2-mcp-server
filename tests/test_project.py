@@ -19,7 +19,7 @@ def make_project(tmp_path):
         '{"resourceType":"GMObject","name":"obj_player","note":"comma,} in string",}',
         encoding="utf-8",
     )
-    (obj / "Create_0.gml").write_text("speed = 4;\n", encoding="utf-8")
+    (obj / "Create_0.gml").write_bytes(b"speed = 4;\n")
     return project
 
 
@@ -557,7 +557,10 @@ def test_replace_gml_requires_one_match_and_preserves_file_layout(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     path = tmp_path / "objects" / "obj_player" / "Create_0.gml"
     path.write_bytes(b"\xef\xbb\xbfspeed = 4;\r\nhealth = 10;\r\n")
-    project.replace_gml("objects/obj_player/Create_0.gml", "speed = 4;", "speed = 5;")
+    relative = "objects/obj_player/Create_0.gml"
+    original = project.read_gml(relative)
+    assert original == "speed = 4;\r\nhealth = 10;\r\n"
+    project.replace_gml(relative, original, original.replace("speed = 4;", "speed = 5;"))
     assert path.read_bytes() == b"\xef\xbb\xbfspeed = 5;\r\nhealth = 10;\r\n"
     original = path.read_bytes()
     with pytest.raises(ValueError, match="found 0"):

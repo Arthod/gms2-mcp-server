@@ -24,9 +24,12 @@ class _ReadMetadata(dict):
         self.original = original
 
 
-def _revision(files: dict[Path, bytes], root: Path) -> str:
-    """Fingerprint both paths and contents for a reviewable edit plan."""
+def _revision(files: dict[Path, bytes], root: Path, *, edit: list | None = None) -> str:
+    """Fingerprint file snapshots and an optional edit request."""
     digest = hashlib.sha256()
+    if edit is not None:
+        digest.update(json.dumps(edit, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+        digest.update(b"\0")
     for path, content in sorted(files.items(), key=lambda item: item[0].as_posix()):
         digest.update(path.relative_to(root).as_posix().encode("utf-8"))
         digest.update(b"\0")

@@ -46,12 +46,17 @@ def test_tile_region_preview_write_and_revision(tmp_path):
     values = [[1, (1 << 30) | 2], [3, 4]]
     preview = project.preview_tile_region("rm_fixture", "Ground", 1, 1, values)
     assert len(preview["changes"]) == 4
+    with pytest.raises(ValueError, match="requested tile edit changed"):
+        project.write_tile_region("rm_fixture", "Ground", 1, 1, [[5]], preview["revision"])
+    with pytest.raises(ValueError, match="requested tile edit changed"):
+        project.write_tile_region("rm_fixture", "Ground", 0, 0, values, preview["revision"])
+    assert project.read_tile_region("rm_fixture", "Ground", 0, 0, 5, 4)["values"] == before["values"]
     assert project.write_tile_region("rm_fixture", "Ground", 1, 1, values,
                                      preview["revision"])["changed"] == 4
     assert project.read_tile_region("rm_fixture", "Ground", 1, 1, 2, 2)["values"] == values
     assert project.validate_project()["issues"] == []
     with pytest.raises(ValueError, match="changed since"):
-        project.write_tile_region("rm_fixture", "Ground", 1, 1, [[0]], preview["revision"])
+        project.write_tile_region("rm_fixture", "Ground", 1, 1, values, preview["revision"])
 
 
 def test_tile_region_rejects_invalid_values_without_changes(tmp_path):

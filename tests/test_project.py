@@ -612,6 +612,11 @@ def test_replace_gml_batch_dry_run_across_files(tmp_path):
     assert preview["files"] == 2 and preview["replacements"] == 2
     assert first.read_text(encoding="utf-8") == "speed = 4;"
     assert second.read_text(encoding="utf-8") == "health = 10;"
+    with pytest.raises(ValueError, match="requested replacements changed"):
+        project.replace_gml_batch([{**edits[0], "new": "speed = 99;"}, edits[1]],
+                                  expected_revision=preview["revision"])
+    assert first.read_text(encoding="utf-8") == "speed = 4;"
+    assert second.read_text(encoding="utf-8") == "health = 10;"
     project.replace_gml_batch(edits, expected_revision=preview["revision"])
     assert first.read_text(encoding="utf-8") == "speed = 5;"
     assert second.read_text(encoding="utf-8") == "health = 12;"

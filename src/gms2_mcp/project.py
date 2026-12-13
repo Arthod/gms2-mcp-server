@@ -1307,6 +1307,7 @@ class GameMakerProject:
             raise ValueError("At least one GML replacement is required")
         staged: dict[Path, tuple[bytes, str]] = {}
         originals: dict[Path, bytes] = {}
+        replacements = []
         for edit in edits:
             relative_path = edit["relative_path"]
             old, new = edit["old"], edit["new"]
@@ -1324,10 +1325,11 @@ class GameMakerProject:
                     f"Expected one matching GML snippet in {relative_path}; found {count}"
                 )
             staged[path] = (bom, source.replace(old, new, 1))
-        revision = _revision(originals, self.root)
+            replacements.append((path.relative_to(self.root).as_posix(), old, new))
+        revision = _revision(originals, self.root, edit=["gml", replacements])
         if not dry_run:
             if expected_revision is not None and expected_revision != revision:
-                raise ValueError("GML changed since the dry run; review the edits again")
+                raise ValueError("GML files or requested replacements changed since the dry run; preview again")
             _write_many({path: bom + source.encode("utf-8")
                          for path, (bom, source) in staged.items()}, originals)
         return {"files": len(staged), "replacements": len(edits), "revision": revision}
@@ -2132,13 +2134,14 @@ class GameMakerProject:
         self, room_name: str, layer_name: str, x: int, y: int,
         values: list[list[int]],
     ) -> dict[str, Any]:
-        """Preview exact cell changes and capture the room revision."""
+        """Preview exact cell changes and return a revision for that edit."""
         path, room = self._room(room_name)
         _, _, _, _, tileset_name, changes = self._prepare_tile_edit(
             room, layer_name, x, y, values,
         )
+        revision = _revision({path: room.original}, self.root, edit=["tiles", layer_name, x, y, values])
         return {"room": room_name, "layer": layer_name, "tileset": tileset_name,
-                "changes": changes, "revision": _revision({path: room.original}, self.root)}
+                "changes": changes, "revision": revision}
 
     def _prepare_tile_edit(
         self, room: dict, layer_name: str, x: int, y: int, values: list[list[int]],
@@ -2166,13 +2169,14 @@ class GameMakerProject:
         self, room_name: str, layer_name: str, x: int, y: int,
         values: list[list[int]], expected_revision: str,
     ) -> dict[str, Any]:
-        """Apply a previewed rectangle only if the room is unchanged."""
+        """Apply a previewed rectangle if the room and edit still match."""
         path, room = self._room(room_name)
         layer, columns, rows, cells, _, changes = self._prepare_tile_edit(
             room, layer_name, x, y, values,
         )
-        if _revision({path: room.original}, self.root) != expected_revision:
-            raise ValueError("Room changed since tile edit preview")
+        revision = _revision({path: room.original}, self.root, edit=["tiles", layer_name, x, y, values])
+        if revision != expected_revision:
+            raise ValueError("Room or requested tile edit changed since the preview; preview again")
         if not changes:
             return {"room": room_name, "layer": layer_name, "changed": 0}
         for row_index, row in enumerate(values):

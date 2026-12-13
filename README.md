@@ -92,6 +92,9 @@ The server does not decide game mechanics or generate art. An MCP client can use
 
 ### Room setup
 
+- Pass `null` to `set_room_background` to clear the sprite while retaining the layer settings. Pass `null` to `set_object_sprite` to clear the display sprite while retaining any separate collision sprite.
+- `validate_project` checks that local room and instance creation code references point to existing GML files.
+
 - Pass GML to `set_room_creation_code` or `set_instance_creation_code`, and pass `null` to remove local code. Instance code runs after that instance's Create event. Room code runs after the room's instances have been created. Use `read_gml` with the returned file path to inspect the code. Edit inherited code at its source.
 - Use `move_instance_in_creation_order` with two instance names and `before` or `after`. Use `get_resource` to inspect the room's `instanceCreationOrder`. This order controls startup and is independent of layer order.
 

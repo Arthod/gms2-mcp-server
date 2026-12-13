@@ -970,6 +970,9 @@ def test_sets_room_background(tmp_path):
     assert layer["colour"] == 4278190080
     project.set_room_background_properties("Room1", "Background", colour=4294967295)
     assert read_yy(room_dir / "Room1.yy")["layers"][0]["colour"] == 4294967295
+    project.set_room_background("Room1", "Background", None)
+    cleared = read_yy(room_dir / "Room1.yy")["layers"][0]
+    assert (cleared["spriteId"], cleared["stretch"], cleared["colour"]) == (None, True, 4294967295)
 
     original = (room_dir / "Room1.yy").read_bytes()
     with pytest.raises(ValueError, match="not found"):

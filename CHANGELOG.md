@@ -11,6 +11,7 @@ Planned first public alpha of the local GameMaker MCP server.
 - Set object parents, define object variables and edit their defaults, and configure bitmap sprite collision masks.
 - Edit room and instance creation code and reorder instances at startup.
 - Assign or clear an object's separate collision sprite.
+- Clear object display sprites and room background sprites, and detect missing room and instance creation code.
 - Import and edit sprites, fonts, sounds, tile maps, and Included Files with focused tools.
 - Preview resource renames and deletion, then apply them with revision checks.
 - Run a selected local Windows Igor runtime and return build diagnostics without launching the game.

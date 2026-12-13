@@ -113,6 +113,28 @@ def test_edit_families_on_gamemaker_fixture(tmp_path: Path) -> None:
     assert project.validate_project()["issues"] == []
 
 
+def test_missing_room_and_instance_creation_code(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    room_dir = project.root / "rooms" / "rm_second"
+    instance_source = next(room_dir.glob("InstanceCreationCode_*.gml"))
+    (room_dir / "RoomCreationCode.gml").unlink()
+    instance_source.unlink()
+    issues = project.validate_project()["issues"]
+    assert {(item["code"], item["field"]) for item in issues} == {
+        ("missing_room_creation_source", "creationCodeFile"),
+        ("missing_instance_creation_source", "layers[0].instances[1].hasCreationCode"),
+    }
+
+    room_file = room_dir / "rm_second.yy"
+    room = read_yy(room_file)
+    room["creationCodeFile"] = "${project_dir}/../outside.gml"
+    room["layers"][0]["instances"][1]["inheritCode"] = True
+    room_file.write_text(json.dumps(room), encoding="utf-8")
+    assert [item["code"] for item in project.validate_project()["issues"]] == [
+        "invalid_creation_code_path",
+    ]
+
+
 def test_validation_finds_broken_resource_links(tmp_path: Path) -> None:
     project = _edited_fixture(tmp_path)
     project.create_object_event("obj_marker", "Collision", collision_object="obj_marker")

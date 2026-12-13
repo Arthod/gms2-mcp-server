@@ -527,15 +527,35 @@ class GameMakerProject:
             elif kind == "GMTileSet":
                 check_ref(name, path, "spriteId", metadata.get("spriteId"), "GMSprite")
 
-    @staticmethod
     def _validate_room_graph(
-        name: str, path: str, room: dict[str, Any],
+        self, name: str, path: str, room: dict[str, Any],
         check_ref: Callable[[str, str, str, Any, str], None],
         issue: Callable[[str, str, str, str, str], None],
     ) -> None:
         instances: set[str] = set()
         sprite_elements: set[str] = set()
         layer_names: set[str] = set()
+
+        def check_creation_source(relative: str, field: str, missing_code: str) -> None:
+            relative = relative.replace("\\", "/").removeprefix("${project_dir}/")
+            try:
+                if (relative.startswith("/") or ":" in relative or ".." in relative.split("/")
+                        or "\x00" in relative or not relative.lower().endswith(".gml")):
+                    raise ValueError(f"Expected a project-relative GML path: {relative!r}")
+                source = self._inside_project(relative)
+            except (ValueError, OSError, RuntimeError) as exc:
+                issue("invalid_creation_code_path", name, path, field, str(exc))
+                return
+            if not source.is_file():
+                issue(missing_code, name, path, field, f"Missing creation code source: {relative}")
+
+        if not room.get("inheritCode"):
+            room_code = room.get("creationCodeFile", "")
+            if not isinstance(room_code, str):
+                issue("invalid_metadata_shape", name, path, "creationCodeFile",
+                      "Room creation code path must be a string")
+            elif room_code:
+                check_creation_source(room_code, "creationCodeFile", "missing_room_creation_source")
 
         def walk(layers: Any, prefix: str) -> None:
             if not isinstance(layers, list):
@@ -574,6 +594,23 @@ class GameMakerProject:
                             instances.add(instance_name)
                         check_ref(name, path, item_field + ".objectId",
                                   instance.get("objectId"), "GMObject")
+                        flag = instance.get("hasCreationCode", False)
+                        code_field = item_field + ".hasCreationCode"
+                        if type(flag) is not bool:
+                            issue("invalid_metadata_shape", name, path, code_field,
+                                  "Instance creation code flag must be a boolean")
+                        elif flag and not instance.get("inheritCode"):
+                            instance_name = instance.get("name")
+                            if not isinstance(instance_name, str) or not re.fullmatch(
+                                r"[A-Za-z_][A-Za-z0-9_]*", instance_name
+                            ):
+                                issue("invalid_creation_code_path", name, path, code_field,
+                                      "Cannot derive creation code path from the instance name")
+                            else:
+                                directory = Path(path.replace("\\", "/")).parent
+                                source = directory / f"InstanceCreationCode_{instance_name}.gml"
+                                check_creation_source(source.as_posix(), code_field,
+                                                      "missing_instance_creation_source")
                 elif kind == "GMRBackgroundLayer" and layer.get("spriteId") is not None:
                     check_ref(name, path, field + ".spriteId", layer["spriteId"], "GMSprite")
                 elif kind == "GMRAssetLayer":
@@ -1686,13 +1723,13 @@ class GameMakerProject:
         return {"name": name, "width": width, "height": height,
                 "frames": len(frame_ids), "layers": len(layer_ids)}
 
-    def set_object_sprite(self, object_name: str, sprite_name: str) -> dict[str, str]:
-        """Assign an existing sprite to an existing object."""
+    def set_object_sprite(self, object_name: str, sprite_name: str | None) -> dict[str, str | None]:
+        """Set or clear an object's display sprite."""
         obj, metadata = self._typed_resource_data(object_name, "GMObject")
-        sprite = self._typed_resource(sprite_name, "GMSprite")
-        path = self._inside_project(obj["path"])
-        metadata["spriteId"] = {"name": sprite_name, "path": sprite["path"]}
-        _write_yy(path, metadata)
+        sprite = self._typed_resource(sprite_name, "GMSprite") if sprite_name is not None else None
+        if metadata.get("spriteId") != sprite:
+            metadata["spriteId"] = sprite
+            _write_yy(self._inside_project(obj["path"]), metadata)
         return {"object": object_name, "sprite": sprite_name}
 
     def set_object_collision_sprite(
@@ -2108,14 +2145,15 @@ class GameMakerProject:
         return {"room": room_name, "layer": layer_name, "visible": visible}
 
     def set_room_background(
-        self, room_name: str, layer_name: str, sprite_name: str,
-    ) -> dict[str, str]:
-        """Assign a sprite to one named background layer without changing its settings."""
-        sprite = self._typed_resource(sprite_name, "GMSprite")
+        self, room_name: str, layer_name: str, sprite_name: str | None,
+    ) -> dict[str, str | None]:
+        """Set or clear a background sprite while preserving layer settings."""
+        sprite = self._typed_resource(sprite_name, "GMSprite") if sprite_name is not None else None
         path, room = self._room(room_name)
         layer = self._background_layer(room, layer_name)
-        layer["spriteId"] = {"name": sprite_name, "path": sprite["path"]}
-        _write_yy(path, room)
+        if layer.get("spriteId") != sprite:
+            layer["spriteId"] = sprite
+            _write_yy(path, room)
         return {"room": room_name, "layer": layer_name, "sprite": sprite_name}
 
     def set_room_background_properties(

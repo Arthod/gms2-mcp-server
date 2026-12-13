@@ -256,5 +256,11 @@ def test_object_inheritance_variables_and_sprite_masks_over_mcp(tmp_path):
             obj = (await call("get_resource", name="obj_child")).structured_content["metadata"]
             assert obj["spriteMaskId"] is None
             assert obj["spriteId"]["name"] == "spr_display"
+            assert not (await call("set_object_collision_sprite", object_name="obj_child",
+                                   sprite_name="spr_mask")).is_error
+            assert not (await call("set_object_sprite", object_name="obj_child", sprite_name=None)).is_error
+            obj = (await call("get_resource", name="obj_child")).structured_content["metadata"]
+            assert obj["spriteId"] is None
+            assert obj["spriteMaskId"]["name"] == "spr_mask"
 
     asyncio.run(call_server())

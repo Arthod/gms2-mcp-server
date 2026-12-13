@@ -480,11 +480,11 @@ def set_room_camera_follow_settings(
     )
 
 
-@project_tool(annotations=REPLACE)
+@project_tool(annotations=SET)
 def set_room_background(
-    project_file: str, room_name: str, layer_name: str, sprite_name: str,
+    project_file: str, room_name: str, layer_name: str, sprite_name: str | None,
 ) -> dict[str, Any]:
-    """Assign a sprite to a named room background layer, preserving display settings."""
+    """Set a background layer's sprite, or pass null to clear it and keep the layer settings."""
     return GameMakerProject(project_file).set_room_background(room_name, layer_name, sprite_name)
 
 
@@ -600,9 +600,9 @@ def resize_sprite(project_file: str, name: str, width: int, height: int) -> dict
     return GameMakerProject(project_file).resize_sprite(name, width, height)
 
 
-@project_tool(annotations=REPLACE)
-def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> dict[str, Any]:
-    """Assign a sprite resource to a GameMaker object."""
+@project_tool(annotations=SET)
+def set_object_sprite(project_file: str, object_name: str, sprite_name: str | None) -> dict[str, Any]:
+    """Set a GameMaker object's display sprite, or pass null to clear it."""
     return GameMakerProject(project_file).set_object_sprite(object_name, sprite_name)
 
 

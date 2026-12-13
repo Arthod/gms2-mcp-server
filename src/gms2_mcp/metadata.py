@@ -111,7 +111,7 @@ def _yy_bytes(data: dict[str, Any]) -> bytes:
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def _write_many(changes: dict[Path, bytes], expected: dict[Path, bytes | None]) -> None:
+def _write_many(changes: dict[Path, bytes | None], expected: dict[Path, bytes | None]) -> None:
     """Apply related file edits and restore earlier files if a later write fails."""
     if changes.keys() != expected.keys():
         raise ValueError("Every file edit needs an original snapshot")
@@ -119,7 +119,11 @@ def _write_many(changes: dict[Path, bytes], expected: dict[Path, bytes | None]) 
     written: list[Path] = []
     try:
         for path, content in changes.items():
-            _atomic_write(path, content, expected=expected[path])
+            if content is None:
+                _check_unchanged({path: expected[path]})
+                path.unlink(missing_ok=expected[path] is None)
+            else:
+                _atomic_write(path, content, expected=expected[path])
             written.append(path)
     except (OSError, ValueError):
         rollback_conflicts: list[Path] = []

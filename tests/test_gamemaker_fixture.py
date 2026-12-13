@@ -59,6 +59,11 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
     project.move_resource_to_group("spr_marker", "folders/Sprites/Test Art.yy")
 
     project.create_room_from_layout("rm_second", "rm_fixture")
+    first = project.place_instance("rm_second", "obj_marker", "Instances", 32, 32)["name"]
+    second = project.place_instance("rm_second", "obj_marker", "Instances", 64, 32)["name"]
+    project.move_instance_in_creation_order("rm_second", second, first, "before")
+    project.set_room_creation_code("rm_second", "room_speed_marker = true;\n")
+    project.set_instance_creation_code("rm_second", second, "image_alpha = 0.5;\n")
     project.set_start_room("rm_fixture")
     project.set_room_size("rm_fixture", 640, 480)
     project.create_room_layer("rm_fixture", "Decor", "asset", -100)
@@ -84,7 +89,28 @@ def _edited_fixture(tmp_path: Path) -> GameMakerProject:
 
 
 def test_edit_families_on_gamemaker_fixture(tmp_path: Path) -> None:
-    _edited_fixture(tmp_path)
+    project = _edited_fixture(tmp_path)
+    room_dir = project.root / "rooms" / "rm_second"
+    room_file = room_dir / "rm_second.yy"
+    room = read_yy(room_file)
+    first, second = project.list_instances("rm_second")
+    assert [entry["name"] for entry in room["instanceCreationOrder"]] == [second["name"], first["name"]]
+    assert room["creationCodeFile"] == "${project_dir}/rooms/rm_second/RoomCreationCode.gml"
+    room_source = room_dir / "RoomCreationCode.gml"
+    instance_source = room_dir / f"InstanceCreationCode_{second['name']}.gml"
+    assert room_source.read_text() == "room_speed_marker = true;\n"
+    assert instance_source.read_text() == "image_alpha = 0.5;\n"
+
+    project.set_room_creation_code("rm_second", None)
+    project.set_instance_creation_code("rm_second", second["name"], None)
+    room = read_yy(room_file)
+    assert room["creationCodeFile"] == ""
+    assert not room["layers"][0]["instances"][1]["hasCreationCode"]
+    assert not room_source.exists() and not instance_source.exists()
+    project.set_instance_creation_code("rm_second", second["name"], "image_alpha = 1;\n")
+    project.remove_instance("rm_second", second["name"])
+    assert not instance_source.exists()
+    assert project.validate_project()["issues"] == []
 
 
 def test_validation_finds_broken_resource_links(tmp_path: Path) -> None:

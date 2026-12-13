@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from PIL import Image
 
@@ -2324,6 +2324,89 @@ class GameMakerProject:
             for instance in layer.get("instances", [])
         ]
 
+    def _room_code_path(self, room_path: Path, filename: str) -> Path:
+        source = room_path.parent / filename
+        if source.resolve() != source:
+            raise ValueError(f"Creation code path must be a regular file in the room: {filename}")
+        return source
+
+    def _write_room_code(
+        self, path: Path, room: dict, source: Path, code: str | None, already_linked: bool,
+    ) -> None:
+        try:
+            original = source.read_bytes()
+        except FileNotFoundError:
+            original = None
+        if not already_linked and original is not None:
+            raise ValueError(f"Unlinked creation code file already exists: {source.name}")
+        changes: dict[Path, bytes | None] = {path: _yy_bytes(room)}
+        expected: dict[Path, bytes | None] = {path: room.original}
+        if code is not None:
+            bom = b"\xef\xbb\xbf" if original and original.startswith(b"\xef\xbb\xbf") else b""
+            changes = {source: bom + code.encode("utf-8"), **changes}
+            expected[source] = original
+        elif already_linked and original is not None:
+            changes[source] = None
+            expected[source] = original
+        _write_many(changes, expected)
+
+    def set_room_creation_code(self, room_name: str, code: str | None) -> dict[str, Any]:
+        path, room = self._room(room_name)
+        if room.get("inheritCode") or room.get("isDnd"):
+            raise ValueError("Cannot edit inherited or GML Visual room creation code")
+        source = self._room_code_path(path, "RoomCreationCode.gml")
+        relative = source.relative_to(self.root).as_posix()
+        reference = "${project_dir}/" + relative
+        current = room.get("creationCodeFile", "")
+        if current and current not in (reference, relative):
+            raise ValueError("Room creation code uses an unsupported file path")
+        room["creationCodeFile"] = (current or reference) if code is not None else ""
+        self._write_room_code(path, room, source, code, bool(current))
+        return {"room": room_name, "path": relative if code is not None else None}
+
+    def set_instance_creation_code(
+        self, room_name: str, instance_name: str, code: str | None,
+    ) -> dict[str, Any]:
+        path, room = self._room(room_name)
+        _, instance = _room_instance(room, instance_name)
+        if instance.get("inheritCode") or instance.get("isDnd"):
+            raise ValueError("Cannot edit inherited or GML Visual instance creation code")
+        _resource_name(instance_name)
+        source = self._room_code_path(path, f"InstanceCreationCode_{instance_name}.gml")
+        already_linked = bool(instance.get("hasCreationCode"))
+        instance["hasCreationCode"] = code is not None
+        self._write_room_code(path, room, source, code, already_linked)
+        return {"room": room_name, "name": instance_name,
+                "path": source.relative_to(self.root).as_posix() if code is not None else None}
+
+    def move_instance_in_creation_order(
+        self, room_name: str, instance_name: str, anchor_name: str,
+        position: Literal["before", "after"],
+    ) -> dict[str, Any]:
+        path, room = self._room(room_name)
+        if room.get("inheritCreationOrder"):
+            raise ValueError("Change inherited creation order in the parent room")
+        if instance_name == anchor_name or position not in ("before", "after"):
+            raise ValueError("Choose before or after a different instance")
+        _room_instance(room, instance_name)
+        _room_instance(room, anchor_name)
+        order = room.get("instanceCreationOrder")
+        if not isinstance(order, list) or any(
+            not isinstance(entry, dict) or not isinstance(entry.get("name"), str) for entry in order
+        ):
+            raise ValueError("Invalid instance creation order")
+        names = [entry["name"] for entry in order]
+        if len(set(names)) != len(names) or instance_name not in names or anchor_name not in names:
+            raise ValueError("Creation order has duplicate or missing entries")
+        old_index = names.index(instance_name)
+        entry = order.pop(old_index)
+        names.pop(old_index)
+        index = names.index(anchor_name) + (position == "after")
+        order.insert(index, entry)
+        if index != old_index:
+            _write_yy(path, room)
+        return {"room": room_name, "name": instance_name, "index": index}
+
     def _set_room_element_fields(
         self, room_name: str, name: str,
         find: Callable[[dict, str], tuple[dict, dict]], fields: dict[str, Any],
@@ -2413,7 +2496,12 @@ class GameMakerProject:
             raise ValueError(f"Instance creation-order entry not found or ambiguous: {instance_name}")
         layer["instances"].remove(instance)
         order.remove(matches[0])
-        _write_yy(path, room)
+        if instance.get("hasCreationCode") and not instance.get("inheritCode"):
+            _resource_name(instance_name)
+            source = self._room_code_path(path, f"InstanceCreationCode_{instance_name}.gml")
+            self._write_room_code(path, room, source, None, True)
+        else:
+            _write_yy(path, room)
         return {"room": room_name, "name": instance_name}
 
     def list_sprite_elements(self, room_name: str) -> list[dict[str, Any]]:

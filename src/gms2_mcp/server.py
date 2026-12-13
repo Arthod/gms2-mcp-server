@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import wraps
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -674,6 +674,31 @@ def remove_object_event(
 def list_instances(project_file: str, room_name: str) -> list[dict]:
     """List instances in a GameMaker room."""
     return GameMakerProject(project_file).list_instances(room_name)
+
+
+@project_tool(annotations=SET)
+def set_room_creation_code(project_file: str, room_name: str, code: str | None) -> dict[str, Any]:
+    """Set a room's local creation GML, or pass null to remove it."""
+    return GameMakerProject(project_file).set_room_creation_code(room_name, code)
+
+
+@project_tool(annotations=SET)
+def set_instance_creation_code(
+    project_file: str, room_name: str, instance_name: str, code: str | None,
+) -> dict[str, Any]:
+    """Set creation GML for one placed instance, or pass null to remove it."""
+    return GameMakerProject(project_file).set_instance_creation_code(room_name, instance_name, code)
+
+
+@project_tool(annotations=SET)
+def move_instance_in_creation_order(
+    project_file: str, room_name: str, instance_name: str, anchor_name: str,
+    position: Literal["before", "after"],
+) -> dict[str, Any]:
+    """Move an instance immediately before or after another in the same room's startup order."""
+    return GameMakerProject(project_file).move_instance_in_creation_order(
+        room_name, instance_name, anchor_name, position
+    )
 
 
 @project_tool(annotations=WRITE)

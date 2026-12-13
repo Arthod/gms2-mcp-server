@@ -60,6 +60,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 | Asset Browser | `list_asset_groups`, `create_asset_group`, `move_resource_to_group`, `delete_empty_asset_group` | Manage nested Asset Browser groups without moving resource files. |
 | Resource lifecycle | `find_resource_references`, `preview_resource_renames`, `rename_resources`, `preview_resource_deletion`, `delete_resource` | Inspect references, preview renames or deletion, and remove an unused resource. |
 | Rooms and layers | `create_room_from_layout`, `set_start_room`, `list_room_layers`, `create_room_layer`, `delete_empty_room_layer`, `set_room_layer_depth`, `set_room_layer_visibility`, `set_room_background`, `set_room_background_properties` | Create rooms and edit their layers. |
+| Room setup | `set_room_creation_code`, `set_instance_creation_code`, `move_instance_in_creation_order` | Edit startup GML and instance creation order. |
 | Room instances | `list_instances`, `place_instance`, `move_instance`, `set_instance_scale`, `set_instance_rotation`, `move_instance_to_layer`, `remove_instance` | Place and edit object instances. |
 | Room graphics | `list_sprite_elements`, `place_sprite_element`, `move_sprite_element`, `set_sprite_element_scale`, `set_sprite_element_rotation`, `move_sprite_element_to_layer`, `remove_sprite_element` | Place and edit decorative sprites. |
 | Room cameras | `get_room_camera_settings`, `set_room_size`, `set_room_viewports_enabled`, `set_room_viewport_background_clear`, `set_room_display_buffer_clear`, `set_room_viewport_visibility`, `set_room_camera_view`, `set_room_viewport_rect`, `set_room_camera_follow_target`, `set_room_camera_follow_settings` | Inspect and edit room dimensions, camera views, viewport display, and object following. |
@@ -86,6 +87,11 @@ The server does not decide game mechanics or generate art. An MCP client can use
 - Use `set_object_parent` with an existing object name or `null` to clear the parent. The tool rejects inheritance cycles and changes that would leave the edited object's inherited variable overrides without a parent definition.
 - Use `create_object_variable` to define a variable and `set_object_variable_default` to change its value while keeping its type and editor options. Supported types are `real`, `integer`, `string`, `boolean`, `expression`, `asset`, and `colour`. Pass strings as plain text, expressions as GML text, assets by resource name (or `"-1"` for no asset), and colours as `"$RRGGBBAA"`. Use `get_resource` to inspect definitions. Edit list variables and inherited overrides in GameMaker.
 - Use `set_sprite_collision_mask` on a bitmap sprite with `automatic`, `full_image`, or `manual` bounds. Manual bounds are inclusive sprite pixels in `[left, top, right, bottom]` order. Automatic bounds enclose pixels above the alpha tolerance across all frames. Supported shapes are `rectangle`, `rotated_rectangle`, `ellipse`, `diamond`, `precise`, and `precise_per_frame`. Omitting tolerance retains the sprite's current value.
+
+### Room setup
+
+- Pass GML to `set_room_creation_code` or `set_instance_creation_code`, and pass `null` to remove local code. Instance code runs after that instance's Create event. Room code runs after the room's instances have been created. Use `read_gml` with the returned file path to inspect the code. Edit inherited code at its source.
+- Use `move_instance_in_creation_order` with two instance names and `before` or `after`. Use `get_resource` to inspect the room's `instanceCreationOrder`. This order controls startup and is independent of layer order.
 
 ### Object events
 

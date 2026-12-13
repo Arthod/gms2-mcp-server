@@ -195,6 +195,40 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
     assert project.validate_project()["issues"] == []
 
 
+@pytest.mark.parametrize("fail_write", [False, True])
+def test_rename_moves_collision_sources_with_their_owners(tmp_path, monkeypatch, fail_write):
+    import gms2_mcp.project as project_module
+
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object("obj_enemy")
+    for owner in ("obj_player", "obj_enemy"):
+        project.create_object_event(owner, "Collision", collision_object="obj_enemy")
+        project.set_object_event_code(owner, "Collision", "other.hp -= 1;\n",
+                                      collision_object="obj_enemy")
+    renames = {"obj_enemy": "obj_guard"}
+    preview = project.preview_resource_renames(renames)
+    paths = {edit["before"]: edit["after"] for edit in preview["edits"]}
+    assert paths["objects/obj_player/Collision_obj_enemy.gml"] == "objects/obj_player/Collision_obj_guard.gml"
+    assert paths["objects/obj_enemy/Collision_obj_enemy.gml"] == "objects/obj_guard/Collision_obj_guard.gml"
+    if fail_write:
+        def fail(*args):
+            raise OSError("write failed")
+
+        monkeypatch.setattr(project_module, "_write_many", fail)
+        with pytest.raises(OSError, match="write failed"):
+            project.rename_resources(renames, preview["revision"])
+        target = "obj_enemy"
+    else:
+        project.rename_resources(renames, preview["revision"])
+        target = "obj_guard"
+    for owner in ("obj_player", target):
+        events = project.list_object_events(owner)
+        event = next(item for item in events if item["collision_object"] == target)
+        assert event["source"] == f"objects/{owner}/Collision_{target}.gml"
+        assert project.read_gml(event["source"]) == "other.hp -= 1;\n"
+    assert not (tmp_path / "objects" / ("obj_guard" if fail_write else "obj_enemy")).exists()
+
+
 def test_rename_resources_rejects_collisions_without_changes(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     project.create_object("obj_rival")

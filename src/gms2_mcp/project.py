@@ -860,7 +860,7 @@ class GameMakerProject:
 
     def _plan_resource_renames(
         self, renames: dict[str, str],
-    ) -> tuple[list[tuple[Path, Path, Path, Path]], dict[Path, bytes],
+    ) -> tuple[list[tuple[Path, Path, Path, Path]], list[tuple[Path, Path]], dict[Path, bytes],
                dict[Path, bytes], dict[Path, bytes], dict[str, Any]]:
         """Validate a rename and stage the same file edits used by preview and write."""
         if not isinstance(renames, dict) or not renames:
@@ -869,6 +869,7 @@ class GameMakerProject:
             raise ValueError("Destination resource names must be unique")
 
         moves: list[tuple[Path, Path, Path, Path]] = []
+        collision_filenames: dict[str, str] = {}
         for old, new in renames.items():
             _resource_name(old)
             _resource_name(new)
@@ -887,6 +888,15 @@ class GameMakerProject:
             if self._resource_reference(new) is not None or destination.exists():
                 raise ValueError(f"Resource already exists: {new}")
             moves.append((source.parent, destination, source, destination / f"{new}.yy"))
+            if kind == "GMObject":
+                collision_filenames[f"Collision_{old}.gml"] = f"Collision_{new}.gml"
+
+        object_dirs = {
+            path.parent for ref in self._resource_references()
+            if isinstance(ref.get("path"), str)
+            and (path := self._inside_project(ref["path"])).parent.parent == self.root / "objects"
+        } if collision_filenames else set()
+        collision_moves: list[tuple[Path, Path]] = []
 
         names = re.compile(r"(?<![A-Za-z0-9_])(?:"
                            + "|".join(re.escape(name) for name in sorted(renames, key=len, reverse=True))
@@ -909,7 +919,15 @@ class GameMakerProject:
                 if path.is_relative_to(old_dir):
                     target = new_dir / path.relative_to(old_dir)
                     break
+            if path.parent in object_dirs and path.name in collision_filenames:
+                filename = collision_filenames[path.name]
+                if path.with_name(filename).exists():
+                    raise ValueError(f"Collision event destination already exists: {path.with_name(filename)}")
+                collision_moves.append((target, target.with_name(filename)))
+                target = target.with_name(filename)
             if count or target != path:
+                if target in changes:
+                    raise ValueError(f"More than one file would move to {target}")
                 changes[target] = bom + updated.encode("utf-8")
                 expected[target] = original
                 before = path.relative_to(self.root).as_posix()
@@ -928,16 +946,16 @@ class GameMakerProject:
                              "after": new_dir.relative_to(self.root).as_posix()}
                             for old_dir, new_dir, _, _ in moves],
                   "edits": edits}
-        return moves, changes, expected, scanned, result
+        return moves, collision_moves, changes, expected, scanned, result
 
     def preview_resource_renames(self, renames: dict[str, str]) -> dict[str, Any]:
         """Show exact text diffs and directory moves without changing the project."""
-        _, _, _, _, result = self._plan_resource_renames(renames)
+        _, _, _, _, _, result = self._plan_resource_renames(renames)
         return result
 
     def rename_resources(self, renames: dict[str, str], expected_revision: str) -> dict:
         """Rename sprites and objects using the same plan exposed by preview."""
-        moves, changes, expected, scanned, result = self._plan_resource_renames(renames)
+        moves, collision_moves, changes, expected, scanned, result = self._plan_resource_renames(renames)
         if expected_revision != result["revision"]:
             raise ValueError("Project changed since the rename preview; preview it again")
         _check_unchanged(scanned)
@@ -951,6 +969,10 @@ class GameMakerProject:
                 relocated = new_metadata.parent / old_metadata.name
                 relocated.rename(new_metadata)
                 moved_files.append((relocated, new_metadata))
+            for source, target in collision_moves:
+                _check_unchanged({source: expected[target], target: None})
+                source.rename(target)
+                moved_files.append((source, target))
             _write_many(changes, expected)
         except Exception:
             for old_file, new_file in reversed(moved_files):
@@ -1626,6 +1648,19 @@ class GameMakerProject:
                 target_height=target_height, trim_transparent=trim_transparent,
             )
 
+    def _check_tileset_source_edit(self, name: str, data: dict, width: int, height: int, frames: int) -> None:
+        if (width, height) == (data["width"], data["height"]) and frames == 1:
+            return
+        for ref in self._resource_references():
+            path = ref.get("path")
+            if not isinstance(path, str):
+                continue
+            resource = read_yy(self._inside_project(path))
+            sprite = resource.get("spriteId")
+            if (resource.get("resourceType") == "GMTileSet"
+                    and isinstance(sprite, dict) and sprite.get("name") == name):
+                raise ValueError(f"Tileset {ref.get('name')} requires sprite {name} to keep its dimensions and one frame")
+
     def replace_sprite_frames(
         self, name: str, image_paths: list[str],
         trim_transparent: bool = False,
@@ -1638,6 +1673,7 @@ class GameMakerProject:
         width, height, target_size, crop_bounds = _sprite_import_dimensions(
             sources, width, height, trim_transparent, target_width, target_height
         )
+        self._check_tileset_source_edit(name, old, width, height, len(sources))
         path = self._inside_project(sprite["path"])
         old_frames = [frame["name"] for frame in old.get("frames", [])]
         old_layers = [layer["name"] for layer in old.get("layers", [])]
@@ -1724,6 +1760,7 @@ class GameMakerProject:
             raise ValueError("Cannot change dimensions of a sprite with Nine Slice settings")
         frame_ids = [frame["name"] for frame in data["frames"]]
         layer_ids = [layer["name"] for layer in data["layers"]]
+        self._check_tileset_source_edit(name, data, width, height, len(frame_ids))
         if not frame_ids or not layer_ids or any(
             not re.fullmatch(r"[0-9a-fA-F-]{36}", value)
             for value in frame_ids + layer_ids

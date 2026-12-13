@@ -147,6 +147,19 @@ def test_copy_room_layout_omits_creation_code(tmp_path: Path) -> None:
     assert {path.name: path.read_bytes() for path in original.iterdir()} == before
 
 
+def test_tileset_source_sprite_keeps_its_grid(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    source = tmp_path / "frame.png"
+    with pytest.raises(ValueError, match="Tileset ts_fixture"):
+        project.resize_sprite("spr_marker", 8, 8)
+    with pytest.raises(ValueError, match="Tileset ts_fixture"):
+        project.replace_sprite_frames("spr_marker", [str(source)] * 2)
+    with pytest.raises(ValueError, match="Tileset ts_fixture"):
+        project.replace_sprite_frames("spr_marker", [str(source)], target_width=8, target_height=8)
+    assert project.replace_sprite_frames("spr_marker", [str(source)])["cleanup_pending"] == []
+    assert project.validate_project()["issues"] == []
+
+
 def test_reparent_preserves_overrides_on_descendants(tmp_path: Path) -> None:
     project = _edited_fixture(tmp_path)
     project.create_object("obj_grandchild")

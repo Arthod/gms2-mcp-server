@@ -16,6 +16,7 @@ Planned first public alpha of the local GameMaker MCP server.
 - Calculate automatic bounds on sprite import and resize, report object inheritance cycles, and protect inherited instance creation order.
 - Reject sprite resizes if metadata changes during processing or the new dimensions would leave Nine Slice settings stale.
 - Copy room layouts from rooms with creation code and protect descendant variable overrides during object reparenting.
+- Move collision event sources when renaming their target and protect tileset source sprites from incompatible frame edits.
 - Import and edit sprites, fonts, sounds, tile maps, and Included Files with focused tools.
 - Preview resource renames and deletion, then apply them with revision checks.
 - Run a selected local Windows Igor runtime and return build diagnostics without launching the game.

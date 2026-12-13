@@ -607,6 +607,14 @@ def set_object_sprite(project_file: str, object_name: str, sprite_name: str) -> 
 
 
 @project_tool(annotations=SET)
+def set_object_collision_sprite(
+    project_file: str, object_name: str, sprite_name: str | None,
+) -> dict[str, str | None]:
+    """Assign a separate collision sprite, or pass null to use the object's display sprite."""
+    return GameMakerProject(project_file).set_object_collision_sprite(object_name, sprite_name)
+
+
+@project_tool(annotations=SET)
 def set_object_parent(project_file: str, object_name: str, parent_name: str | None) -> dict[str, Any]:
     """Set the parent object for inheritance, or pass null to clear it."""
     return GameMakerProject(project_file).set_object_parent(object_name, parent_name)

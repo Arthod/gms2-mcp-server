@@ -51,7 +51,7 @@ The server does not decide game mechanics or generate art. An MCP client can use
 | Included Files | `list_included_files`, `inspect_included_file`, `read_included_text`, `add_included_file`, `preview_included_file_replacement`, `replace_included_file` | Inspect, import, and replace files under `datafiles/`. |
 | Build diagnostics | `compile_project` | Compile with an explicitly selected local Igor runtime and return structured errors plus build output. It does not launch the game. |
 | GML | `read_gml`, `replace_gml`, `replace_gml_batch` | Read code or replace exact snippets; related edits support a dry run and one guarded write. |
-| Scripts and objects | `create_script`, `set_script_code`, `create_object`, `set_object_sprite`, `set_object_parent`, `create_object_variable`, `set_object_variable_default` | Edit scripts, assign object sprites and parents, and define object variables. |
+| Scripts and objects | `create_script`, `set_script_code`, `create_object`, `set_object_sprite`, `set_object_collision_sprite`, `set_object_parent`, `create_object_variable`, `set_object_variable_default` | Edit scripts, assign display and collision sprites, set object parents, and define object variables. |
 | Object events | `list_object_events`, `create_object_event`, `set_object_event_code`, `remove_object_event` | List, add, edit, or remove supported events independently. |
 | Sprites | `create_sprite`, `create_sprite_from_sheet`, `create_sprite_from_region`, `inspect_sprite`, `set_sprite_origin`, `set_sprite_collision_mask`, `replace_sprite_frames`, `set_sprite_playback_speed`, `resize_sprite` | Import PNGs and edit sprite size, origin, playback, and collision masks. |
 | Tile maps | `inspect_tileset`, `create_tileset`, `create_tile_layer`, `read_tile_region`, `preview_tile_region`, `write_tile_region` | Create plain tile sets and tile layers; read, preview, and edit bounded cell regions. |
@@ -83,6 +83,8 @@ The server does not decide game mechanics or generate art. An MCP client can use
 - Tool annotations describe read and write effects to MCP clients, and output schemas let clients consume structured results. Annotations do not restrict filesystem access.
 
 ### Object inheritance and collision masks
+
+- Use `set_object_collision_sprite` to assign a separate sprite for collisions. Pass `null` to use the object's display sprite for collisions again.
 
 - Use `set_object_parent` with an existing object name or `null` to clear the parent. The tool rejects inheritance cycles and changes that would leave the edited object's inherited variable overrides without a parent definition.
 - Use `create_object_variable` to define a variable and `set_object_variable_default` to change its value while keeping its type and editor options. Supported types are `real`, `integer`, `string`, `boolean`, `expression`, `asset`, and `colour`. Pass strings as plain text, expressions as GML text, assets by resource name (or `"-1"` for no asset), and colours as `"$RRGGBBAA"`. Use `get_resource` to inspect definitions. Edit list variables and inherited overrides in GameMaker.

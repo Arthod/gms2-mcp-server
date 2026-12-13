@@ -1695,6 +1695,16 @@ class GameMakerProject:
         _write_yy(path, metadata)
         return {"object": object_name, "sprite": sprite_name}
 
+    def set_object_collision_sprite(
+        self, object_name: str, sprite_name: str | None,
+    ) -> dict[str, str | None]:
+        obj, metadata = self._typed_resource_data(object_name, "GMObject")
+        mask = self._typed_resource(sprite_name, "GMSprite") if sprite_name is not None else None
+        if metadata.get("spriteMaskId") != mask:
+            metadata["spriteMaskId"] = mask
+            _write_yy(self._inside_project(obj["path"]), metadata)
+        return {"object": object_name, "collision_sprite": sprite_name}
+
     def _object_ancestors(self, parent_name: str | None, object_name: str) -> Iterator[tuple[dict, dict]]:
         seen = {object_name}
         while parent_name is not None:

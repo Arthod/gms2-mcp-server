@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import struct
 import uuid
+from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal
@@ -22,6 +23,19 @@ MASK_MODES = {"automatic": 0, "full_image": 1, "manual": 2}
 MASK_EDGES = ("left", "top", "right", "bottom")
 
 
+def visible_alpha_box(image: Image.Image, tolerance: int) -> tuple[int, int, int, int] | None:
+    alpha = image.convert("RGBA").getchannel("A")
+    return alpha.point([255 if level > tolerance else 0 for level in range(256)]).getbbox()
+
+
+def inclusive_mask_bounds(boxes: Iterable[tuple[int, int, int, int] | None]) -> list[int]:
+    bounds = [box for box in boxes if box is not None]
+    if not bounds:
+        return [0, 0, 0, 0]
+    return [min(box[0] for box in bounds), min(box[1] for box in bounds),
+            max(box[2] for box in bounds) - 1, max(box[3] for box in bounds) - 1]
+
+
 def automatic_mask_bounds(directory: Path, data: dict[str, Any], tolerance: int) -> list[int]:
     width, height = data["width"], data["height"]
     frames = data.get("frames", [])
@@ -34,14 +48,8 @@ def automatic_mask_bounds(directory: Path, data: dict[str, Any], tolerance: int)
         with Image.open(directory / f"{frame_id}.png") as image:
             if image.size != (width, height):
                 raise ValueError(f"Sprite frame has unexpected size: {frame_id}")
-            alpha = image.convert("RGBA").getchannel("A")
-            box = alpha.point([255 if level > tolerance else 0 for level in range(256)]).getbbox()
-            if box:
-                bounds.append(box)
-    if not bounds:
-        return [0, 0, 0, 0]
-    return [min(box[0] for box in bounds), min(box[1] for box in bounds),
-            max(box[2] for box in bounds) - 1, max(box[3] for box in bounds) - 1]
+            bounds.append(visible_alpha_box(image, tolerance))
+    return inclusive_mask_bounds(bounds)
 
 
 def _check_pixel_budget(width: int, height: int, frames: int) -> None:

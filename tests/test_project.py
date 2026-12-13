@@ -1568,6 +1568,26 @@ def test_replace_sprite_frames_updates_mask_bounds(tmp_path, mode, size, expecte
     assert sprite["collisionKind"] == 0
 
 
+def test_import_and_downsample_use_actual_sprite_pixels_for_bounds(tmp_path):
+    from PIL import Image
+
+    project = GameMakerProject(make_project(tmp_path))
+    sheet_path = tmp_path / "sheet.png"
+    sheet = Image.new("RGBA", (16, 8))
+    sheet.putpixel((0, 0), (255, 255, 255, 255))
+    sheet.putpixel((13, 5), (255, 255, 255, 255))
+    sheet.save(sheet_path)
+
+    def bounds():
+        sprite = project.get_resource("spr_mask")["metadata"]
+        return tuple(sprite[f"bbox_{edge}"] for edge in ("left", "top", "right", "bottom"))
+
+    project.create_sprite_from_sheet("spr_mask", str(sheet_path), 2, 1, 8)
+    assert bounds() == (0, 0, 5, 5)
+    project.resize_sprite("spr_mask", 4, 4)
+    assert bounds() == (2, 2, 2, 2)
+
+
 def test_replace_sprite_frames_removes_partial_staging_on_write_failure(tmp_path, monkeypatch):
     from PIL import Image
 

@@ -135,6 +135,34 @@ def test_missing_room_and_instance_creation_code(tmp_path: Path) -> None:
     ]
 
 
+def test_existing_object_inheritance_cycle_is_reported(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    base_file = project.root / "objects" / "obj_base" / "obj_base.yy"
+    base = read_yy(base_file)
+    base["parentObjectId"] = {"name": "obj_marker", "path": "objects/obj_marker/obj_marker.yy"}
+    base_file.write_text(json.dumps(base), encoding="utf-8")
+    issues = project.validate_project()["issues"]
+    assert len(issues) == 1
+    assert issues[0]["code"] == "object_inheritance_cycle"
+    assert "obj_base" in issues[0]["message"] and "obj_marker" in issues[0]["message"]
+
+
+def test_placement_and_removal_preserve_inherited_creation_order(tmp_path: Path) -> None:
+    project = _edited_fixture(tmp_path)
+    room_file = project.root / "rooms" / "rm_second" / "rm_second.yy"
+    room = read_yy(room_file)
+    room["inheritCreationOrder"] = True
+    original = json.dumps(room).encode()
+    room_file.write_bytes(original)
+    instance = project.list_instances("rm_second")[0]["name"]
+
+    with pytest.raises(ValueError, match="inherited creation order"):
+        project.place_instance("rm_second", "obj_marker", "Instances", 10, 10)
+    with pytest.raises(ValueError, match="inherited creation order"):
+        project.remove_instance("rm_second", instance)
+    assert room_file.read_bytes() == original
+
+
 def test_validation_finds_broken_resource_links(tmp_path: Path) -> None:
     project = _edited_fixture(tmp_path)
     project.create_object_event("obj_marker", "Collision", collision_object="obj_marker")

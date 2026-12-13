@@ -73,8 +73,10 @@ from .sprites import (
     _sprite_inputs,
     _write_sprite_frames,
     automatic_mask_bounds,
+    inclusive_mask_bounds,
     png_size,
     sprite_metadata,
+    visible_alpha_box,
 )
 from .tilemaps import (
     MAX_TILE_CELLS,
@@ -183,6 +185,11 @@ def _new_room_layer_container(
     if parent_layer is None:
         return room.setdefault("layers", [])
     return _room_layer(room, parent_layer)[1].setdefault("layers", [])
+
+
+def _require_local_creation_order(room: dict) -> None:
+    if room.get("inheritCreationOrder"):
+        raise ValueError("Change inherited creation order in the parent room")
 
 
 def _room_instance(room: dict, name: str) -> tuple[dict, dict]:
@@ -510,6 +517,7 @@ class GameMakerProject:
             issue("room_missing_from_order", name, self.file.name, "RoomOrderNodes",
                   f"Room {name!r} is absent from RoomOrderNodes")
 
+        object_parents: dict[str, str] = {}
         for name, (path, kind, metadata) in loaded.items():
             if kind == "GMObject":
                 for field, target_kind in (("spriteId", "GMSprite"),
@@ -517,6 +525,11 @@ class GameMakerProject:
                                            ("parentObjectId", "GMObject")):
                     if metadata.get(field) is not None:
                         check_ref(name, path, field, metadata[field], target_kind)
+                parent = metadata.get("parentObjectId")
+                if isinstance(parent, dict) and isinstance(parent.get("name"), str):
+                    target = loaded.get(parent["name"])
+                    if target and target[1] == "GMObject" and parent.get("path") == target[0]:
+                        object_parents[name] = parent["name"]
                 events = metadata.get("eventList", [])
                 for index, event in enumerate(events if isinstance(events, list) else []):
                     if isinstance(event, dict) and event.get("eventType") == 4:
@@ -526,6 +539,20 @@ class GameMakerProject:
                 self._validate_room_graph(name, path, metadata, check_ref, issue)
             elif kind == "GMTileSet":
                 check_ref(name, path, "spriteId", metadata.get("spriteId"), "GMSprite")
+
+        checked: set[str] = set()
+        for name in object_parents:
+            chain: dict[str, int] = {}
+            current = name
+            while current in object_parents and current not in checked:
+                if current in chain:
+                    cycle = list(chain)[chain[current]:]
+                    issue("object_inheritance_cycle", current, loaded[current][0], "parentObjectId",
+                          f"Object inheritance cycle: {' -> '.join([*cycle, current])}")
+                    break
+                chain[current] = len(chain)
+                current = object_parents[current]
+            checked.update(chain)
 
     def _validate_room_graph(
         self, name: str, path: str, room: dict[str, Any],
@@ -1541,6 +1568,8 @@ class GameMakerProject:
             _write_sprite_frames(
                 directory, sources, frame_ids, layer_id, source_size, target_size, crop_bounds
             )
+            bounds = automatic_mask_bounds(directory, metadata, metadata["collisionTolerance"])
+            metadata.update({f"bbox_{edge}": value for edge, value in zip(MASK_EDGES, bounds)})
             _write_yy(directory / f"{name}.yy", metadata)
             _append_yy_array(self.file, "resources", {"id": {"name": name, "path": relative_path}})
         return {"name": name, "path": relative_path, "width": width,
@@ -1702,6 +1731,8 @@ class GameMakerProject:
 
         images: dict[Path, bytes] = {}
         image_originals: dict[Path, bytes] = {}
+        mode = data.get("bboxMode", MASK_MODES["automatic"])
+        frame_boxes = []
         for frame_id in frame_ids:
             sources = [path.parent / f"{frame_id}.png"] + [
                 path.parent / "layers" / frame_id / f"{layer_id}.png"
@@ -1709,17 +1740,23 @@ class GameMakerProject:
             ]
             for source in sources:
                 image_originals[source] = source.read_bytes()
-                with Image.open(source) as image:
+                with Image.open(BytesIO(image_originals[source])) as image:
                     if image.size != (old_width, old_height):
                         raise ValueError(f"Sprite frame has unexpected size: {source}")
                     output = BytesIO()
-                    image.resize((width, height), Image.Resampling.NEAREST).save(
-                        output, format="PNG"
-                    )
+                    resized = image.resize((width, height), Image.Resampling.NEAREST)
+                    if source == sources[0] and mode == MASK_MODES["automatic"]:
+                        frame_boxes.append(visible_alpha_box(resized, data.get("collisionTolerance", 0)))
+                    resized.save(output, format="PNG")
                     images[source] = output.getvalue()
 
         bom, metadata, metadata_original = _read_text_with_bom(path)
         numbers = _scaled_sprite_geometry(data, width, height)
+        if mode == MASK_MODES["automatic"]:
+            bounds = inclusive_mask_bounds(frame_boxes)
+            numbers.update({f"bbox_{edge}": value for edge, value in zip(MASK_EDGES, bounds)})
+        elif mode == MASK_MODES["full_image"]:
+            numbers.update(bbox_left=0, bbox_top=0, bbox_right=width - 1, bbox_bottom=height - 1)
         for key, value in numbers.items():
             pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?'
             metadata, count = re.subn(pattern, lambda match, value=value: match[1] + str(value),
@@ -2441,8 +2478,7 @@ class GameMakerProject:
         position: Literal["before", "after"],
     ) -> dict[str, Any]:
         path, room = self._room(room_name)
-        if room.get("inheritCreationOrder"):
-            raise ValueError("Change inherited creation order in the parent room")
+        _require_local_creation_order(room)
         if instance_name == anchor_name or position not in ("before", "after"):
             raise ValueError("Choose before or after a different instance")
         _room_instance(room, instance_name)
@@ -2482,6 +2518,7 @@ class GameMakerProject:
         _finite_number(y, "y")
         obj = self._typed_resource(object_name, "GMObject")
         path, room = self._room(room_name)
+        _require_local_creation_order(room)
         layer = _room_layer(room, layer_name, "GMRInstanceLayer")[1]
         name = f"inst_{uuid.uuid4().hex.upper()}"
         instance = {
@@ -2546,6 +2583,7 @@ class GameMakerProject:
     def remove_instance(self, room_name: str, instance_name: str) -> dict[str, str]:
         """Remove one room instance and its creation-order entry."""
         path, room = self._room(room_name)
+        _require_local_creation_order(room)
         layer, instance = _room_instance(room, instance_name)
         order = room.get("instanceCreationOrder", [])
         matches = [entry for entry in order if entry.get("name") == instance_name]

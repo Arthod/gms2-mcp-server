@@ -19,6 +19,7 @@ Planned first public alpha of the local GameMaker MCP server.
 - Move collision event sources when renaming their target and protect tileset source sprites from incompatible frame edits.
 - Preserve line endings when reading GML so multiline snippets can be used in exact replacements.
 - Bind GML and tile preview revisions to the requested edits as well as the original files.
+- Bind rename and deletion previews to their targets and reject tile edits with stale tileset paths.
 - Import and edit sprites, fonts, sounds, tile maps, and Included Files with focused tools.
 - Preview resource renames and deletion, then apply them with revision checks.
 - Run a selected local Windows Igor runtime and return build diagnostics without launching the game.

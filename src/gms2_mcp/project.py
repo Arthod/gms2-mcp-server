@@ -940,7 +940,7 @@ class GameMakerProject:
                               "replacements": count, "diff": diff})
 
         result = {"resources": len(moves), "files": len(changes),
-                  "revision": _revision(scanned, self.root),
+                  "revision": _revision(scanned, self.root, edit=["rename", renames]),
                   "references": references,
                   "moves": [{"before": old_dir.relative_to(self.root).as_posix(),
                              "after": new_dir.relative_to(self.root).as_posix()}
@@ -957,7 +957,7 @@ class GameMakerProject:
         """Rename sprites and objects using the same plan exposed by preview."""
         moves, collision_moves, changes, expected, scanned, result = self._plan_resource_renames(renames)
         if expected_revision != result["revision"]:
-            raise ValueError("Project changed since the rename preview; preview it again")
+            raise ValueError("Project or requested renames changed since the rename preview; preview again")
         _check_unchanged(scanned)
         moved_dirs: list[tuple[Path, Path]] = []
         moved_files: list[tuple[Path, Path]] = []
@@ -1074,7 +1074,7 @@ class GameMakerProject:
                    "files": owned_files, "project_files": [
                        path.relative_to(self.root).as_posix() for path in changes],
                    "blockers": blockers, "can_delete": not blockers,
-                   "revision": _revision(scanned, self.root)}
+                   "revision": _revision(scanned, self.root, edit=["delete", name])}
         return _DeletionPlan(directory, changes, originals, scanned, preview)
 
     def preview_resource_deletion(self, name: str) -> dict[str, Any]:
@@ -1085,7 +1085,7 @@ class GameMakerProject:
         """Remove an unreferenced asset only if its reviewed snapshot still matches."""
         plan = self._plan_resource_deletion(name)
         if expected_revision != plan.preview["revision"]:
-            raise ValueError("Project changed since the deletion preview; preview it again")
+            raise ValueError("Project or deletion target changed since the deletion preview; preview again")
         if plan.preview["blockers"]:
             raise ValueError(f"Resource still has {len(plan.preview['blockers'])} references: {name}")
         _check_unchanged(plan.scanned)
@@ -2149,7 +2149,9 @@ class GameMakerProject:
         layer, columns, rows, cells = _tile_layer(room, layer_name)
         tile_rectangle(x, y, values, columns, rows)
         tileset_name = _tile_set_name(layer)
-        tileset = self._typed_resource_data(tileset_name, "GMTileSet")[1]
+        reference, tileset = self._typed_resource_data(tileset_name, "GMTileSet")
+        if layer["tilesetId"].get("path") != reference["path"]:
+            raise ValueError(f"Tile layer {layer_name} has a tileset path mismatch for {tileset_name}")
         count = tileset.get("tile_count")
         if type(count) is not int or count <= 0 or any(
             value & TILE_INDEX_MASK >= count for row in values for value in row

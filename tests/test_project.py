@@ -246,6 +246,9 @@ def test_rename_resources_rejects_collisions_without_changes(tmp_path):
 def test_rename_rejects_edits_after_preview(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     preview = project.preview_resource_renames({"obj_player": "obj_fighter"})
+    with pytest.raises(ValueError, match="requested renames changed"):
+        project.rename_resources({"obj_player": "obj_guard"}, preview["revision"])
+    assert not (tmp_path / "objects/obj_guard").exists()
     source = tmp_path / "objects/obj_player/Create_0.gml"
     source.write_text("speed = 8;\n", encoding="utf-8")
     with pytest.raises(ValueError, match="since the rename preview"):
@@ -294,7 +297,11 @@ def test_delete_resource_rejects_changed_preview(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     project.create_object("obj_unused")
     preview = project.preview_resource_deletion("obj_unused")
+    assert project.preview_resource_deletion("obj_player")["can_delete"]
+    with pytest.raises(ValueError, match="deletion target changed"):
+        project.delete_resource("obj_player", preview["revision"])
     source = tmp_path / "objects/obj_player/Create_0.gml"
+    assert source.is_file()
     source.write_text("speed = 5;\n", encoding="utf-8")
     with pytest.raises(ValueError, match="since the deletion preview"):
         project.delete_resource("obj_unused", preview["revision"])

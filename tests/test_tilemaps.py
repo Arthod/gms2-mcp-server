@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from gms2_mcp.metadata import read_yy
 from gms2_mcp.project import GameMakerProject
 from gms2_mcp.tilemaps import decode_tiles, encode_tiles
 
@@ -57,6 +58,23 @@ def test_tile_region_preview_write_and_revision(tmp_path):
     assert project.validate_project()["issues"] == []
     with pytest.raises(ValueError, match="changed since"):
         project.write_tile_region("rm_fixture", "Ground", 1, 1, values, preview["revision"])
+
+
+def test_tile_edits_reject_a_stale_tileset_path(tmp_path):
+    project = tile_project(tmp_path)
+    preview = project.preview_tile_region("rm_fixture", "Ground", 0, 0, [[1]])
+    path = project.root / "rooms/rm_fixture/rm_fixture.yy"
+    room = read_yy(path)
+    layer = next(layer for layer in room["layers"] if layer["name"] == "Ground")
+    layer["tilesetId"]["path"] = "tilesets/old/old.yy"
+    before = json.dumps(room).encode("utf-8")
+    path.write_bytes(before)
+
+    with pytest.raises(ValueError, match="tileset path mismatch"):
+        project.preview_tile_region("rm_fixture", "Ground", 0, 0, [[1]])
+    with pytest.raises(ValueError, match="tileset path mismatch"):
+        project.write_tile_region("rm_fixture", "Ground", 0, 0, [[1]], preview["revision"])
+    assert path.read_bytes() == before
 
 
 def test_tile_region_rejects_invalid_values_without_changes(tmp_path):

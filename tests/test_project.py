@@ -772,8 +772,6 @@ def test_validate_project_reports_missing_script_and_supported_event(tmp_path):
     project.set_object_event_code("obj_player", "Draw", "draw_self();")
     (tmp_path / "scripts/scr_example/scr_example.gml").unlink()
     (tmp_path / "objects/obj_player/Draw_0.gml").unlink()
-    with pytest.raises(ValueError, match="Script GML file not found"):
-        project.set_script_code("scr_example", "replacement")
     issues = project.validate_project()["issues"]
     assert {issue["message"] for issue in issues} == {
         "Missing script GML file", "Missing object event GML file"
@@ -844,6 +842,32 @@ def test_script_and_event_updates_preserve_bom(tmp_path):
     assert event.read_bytes() == b"\xef\xbb\xbfnew"
     assert not script.with_suffix(".gml.tmp").exists()
     assert not event.with_suffix(".gml.tmp").exists()
+
+
+def test_code_setters_repair_text_scripts_and_preserve_visual_sources(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_script("scr_example")
+    project.create_object_event("obj_player", "Draw")
+    script = tmp_path / "scripts/scr_example/scr_example.gml"
+    event = tmp_path / "objects/obj_player/Draw_0.gml"
+    script.unlink()
+    project.set_script_code("scr_example", "function scr_example() {}")
+    assert script.is_file()
+    script_metadata = read_yy(script.with_suffix(".yy"))
+    script_metadata["isDnD"] = True
+    script.with_suffix(".yy").write_text(json.dumps(script_metadata), encoding="utf-8")
+    object_file = event.parent / "obj_player.yy"
+    object_metadata = read_yy(object_file)
+    object_metadata["eventList"][0]["isDnD"] = True
+    object_file.write_text(json.dumps(object_metadata), encoding="utf-8")
+    original_script, original_event = script.read_bytes(), event.read_bytes()
+
+    with pytest.raises(ValueError, match="GML Visual"):
+        project.set_script_code("scr_example", "replacement")
+    with pytest.raises(ValueError, match="GML Visual"):
+        project.set_object_event_code("obj_player", "Draw", "replacement")
+    assert script.read_bytes() == original_script
+    assert event.read_bytes() == original_event
 
 
 def test_rejects_invalid_metadata(tmp_path):
@@ -1568,6 +1592,15 @@ def test_create_object_preserves_project_layout(tmp_path):
     assert updated.count("\n") == original.count("\n") + 1
     assert '  "name":"demo",\n' in updated
     assert read_yy(project_file)["resources"][0]["id"]["name"] == "obj_player"
+
+
+def test_create_object_accepts_shared_array_closing_line(tmp_path):
+    project_file = make_project(tmp_path)
+    original = project_file.read_bytes().replace(b'"resources":[', b'"resources":[\n ')
+    project_file.write_bytes(original)
+    project = GameMakerProject(project_file)
+    project.create_object("obj_extra")
+    assert {resource["name"] for resource in project.list_resources()} == {"obj_player", "obj_extra"}
 
 
 def test_import_centered_sprite_and_assign_to_object(tmp_path):

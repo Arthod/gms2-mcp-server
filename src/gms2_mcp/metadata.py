@@ -215,14 +215,13 @@ def _append_yy_array_source(
         newline = "\r\n" if "\r\n" in source else "\n"
         line_start = source.rfind("\n", opening, closing) + 1
         closing_indent = source[line_start:closing]
-        if closing_indent.strip():
-            raise ValueError(f"Cannot append to compact {key} array in {path}")
-        prefix = source[:line_start]
-        if body.strip() and not body.rstrip().endswith(","):
-            last_item_end = opening + 1 + len(body.rstrip())
-            prefix = source[:last_item_end] + "," + source[last_item_end:line_start]
-        insertion = closing_indent + "  " + encoded + "," + newline
-        return prefix + insertion + source[line_start:]
+        if not closing_indent.strip():
+            prefix = source[:line_start]
+            if body.strip() and not body.rstrip().endswith(","):
+                last_item_end = opening + 1 + len(body.rstrip())
+                prefix = source[:last_item_end] + "," + source[last_item_end:line_start]
+            insertion = closing_indent + "  " + encoded + "," + newline
+            return prefix + insertion + source[line_start:]
     comma = "" if not body.strip() or body.rstrip().endswith(",") else ","
     return source[:closing] + comma + encoded + "," + source[closing:]
 

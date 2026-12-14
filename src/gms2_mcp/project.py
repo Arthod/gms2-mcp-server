@@ -1371,10 +1371,10 @@ class GameMakerProject:
 
     def set_script_code(self, name: str, code: str) -> dict[str, str]:
         """Replace the GML source of an existing script resource."""
-        script = self._typed_resource(name, "GMScript")
+        script, metadata = self._typed_resource_data(name, "GMScript")
+        if metadata.get("isDnD"):
+            raise ValueError(f"Cannot replace GML Visual script code: {name}")
         source = self._inside_project(script["path"]).with_suffix(".gml")
-        if not source.is_file():
-            raise ValueError(f"Script GML file not found: {name}")
         _write_gml(source, code)
         return {"name": name, "path": str(source.relative_to(self.root)).replace("\\", "/")}
 
@@ -2005,6 +2005,8 @@ class GameMakerProject:
         source = self._inside_project(obj["path"]).parent / filename
         if len(matches) != 1:
             raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
+        if matches[0].get("isDnD"):
+            raise ValueError(f"Cannot replace GML Visual event code: {object_name} {event_name}")
         _write_gml(source, code)
         return {"object": object_name, "event": event_name, "event_number": event_num,
                 "collision_object": collision_object}

@@ -832,13 +832,14 @@ class GameMakerProject:
                 "sha256": hashlib.sha256(after).hexdigest()}
 
     def _project_text_files(self) -> Iterator[Path]:
+        order_file = self.file.with_suffix(".resource_order")
         for directory, subdirs, filenames in os.walk(self.root):
             subdirs[:] = sorted(name for name in subdirs
                                 if name not in {".git", ".venv", "node_modules", "output"}
                                 and (Path(directory) / name).resolve().is_relative_to(self.root))
             for filename in sorted(filenames):
                 path = Path(directory) / filename
-                if (path.suffix.lower() in {".yy", ".yyp", ".gml"}
+                if ((path.suffix.lower() in {".yy", ".yyp", ".gml"} or path == order_file)
                         and path.resolve().is_relative_to(self.root)):
                     yield path
 
@@ -2135,17 +2136,16 @@ class GameMakerProject:
         values: list[list[int]],
     ) -> dict[str, Any]:
         """Preview exact cell changes and return a revision for that edit."""
-        path, room = self._room(room_name)
-        _, _, _, _, tileset_name, changes = self._prepare_tile_edit(
+        _, room = self._room(room_name)
+        _, _, _, _, tileset_name, changes, revision = self._prepare_tile_edit(
             room, layer_name, x, y, values,
         )
-        revision = _revision({path: room.original}, self.root, edit=["tiles", layer_name, x, y, values])
         return {"room": room_name, "layer": layer_name, "tileset": tileset_name,
                 "changes": changes, "revision": revision}
 
     def _prepare_tile_edit(
         self, room: dict, layer_name: str, x: int, y: int, values: list[list[int]],
-    ) -> tuple[dict, int, int, list[int], str, list[dict[str, int]]]:
+    ) -> tuple[dict, int, int, list[int], str, list[dict[str, int]], str]:
         layer, columns, rows, cells = _tile_layer(room, layer_name)
         tile_rectangle(x, y, values, columns, rows)
         tileset_name = _tile_set_name(layer)
@@ -2165,20 +2165,23 @@ class GameMakerProject:
                 if before != value:
                     changes.append({"x": cell_x, "y": cell_y,
                                     "before": before, "after": value})
-        return layer, columns, rows, cells, tileset_name, changes
+        revision = _revision(
+            {room.path: room.original, tileset.path: tileset.original},
+            self.root, edit=["tiles", layer_name, x, y, values],
+        )
+        return layer, columns, rows, cells, tileset_name, changes, revision
 
     def write_tile_region(
         self, room_name: str, layer_name: str, x: int, y: int,
         values: list[list[int]], expected_revision: str,
     ) -> dict[str, Any]:
-        """Apply a previewed rectangle if the room and edit still match."""
+        """Apply a previewed rectangle if the room, tileset and edit still match."""
         path, room = self._room(room_name)
-        layer, columns, rows, cells, _, changes = self._prepare_tile_edit(
+        layer, columns, rows, cells, _, changes, revision = self._prepare_tile_edit(
             room, layer_name, x, y, values,
         )
-        revision = _revision({path: room.original}, self.root, edit=["tiles", layer_name, x, y, values])
         if revision != expected_revision:
-            raise ValueError("Room or requested tile edit changed since the preview; preview again")
+            raise ValueError("Room, tileset or requested tile edit changed since the preview; preview again")
         if not changes:
             return {"room": room_name, "layer": layer_name, "changed": 0}
         for row_index, row in enumerate(values):

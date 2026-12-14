@@ -60,6 +60,23 @@ def test_tile_region_preview_write_and_revision(tmp_path):
         project.write_tile_region("rm_fixture", "Ground", 1, 1, values, preview["revision"])
 
 
+def test_tile_preview_rejects_changed_tileset_metadata(tmp_path):
+    project = tile_project(tmp_path)
+    room_path = project.root / "rooms/rm_fixture/rm_fixture.yy"
+    original_room = room_path.read_bytes()
+    preview = project.preview_tile_region("rm_fixture", "Ground", 0, 0, [[1]])
+    tileset_path = project.root / "tilesets/ts_tiles/ts_tiles.yy"
+    tileset = read_yy(tileset_path)
+    tileset["tilexoff"] = 1
+    tileset_path.write_text(json.dumps(tileset), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="tileset or requested tile edit changed"):
+        project.write_tile_region("rm_fixture", "Ground", 0, 0, [[1]], preview["revision"])
+    assert room_path.read_bytes() == original_room
+    refreshed = project.preview_tile_region("rm_fixture", "Ground", 0, 0, [[1]])
+    assert project.write_tile_region("rm_fixture", "Ground", 0, 0, [[1]], refreshed["revision"])["changed"] == 1
+
+
 def test_tile_edits_reject_a_stale_tileset_path(tmp_path):
     project = tile_project(tmp_path)
     preview = project.preview_tile_region("rm_fixture", "Ground", 0, 0, [[1]])

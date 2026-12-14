@@ -163,6 +163,12 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
     room.write_text('{"objectId":{"name":"obj_player",'
                     '"path":"objects/obj_player/obj_player.yy"}}', encoding="utf-8")
     names = {"obj_player": "obj_bout_fighter", "spr_item_1": "spr_item_open_helm"}
+    order_file = tmp_path / "demo.resource_order"
+    original_order = {"ResourceOrderSettings": [
+        {"name": "obj_player", "path": "objects/obj_player/obj_player.yy", "order": 12},
+        {"name": "obj_other", "path": "objects/obj_other/obj_other.yy", "order": 13},
+    ]}
+    order_file.write_text(json.dumps(original_order), encoding="utf-8")
 
     references = project.find_resource_references("spr_item_1")
     assert any(item["path"] == "objects/obj_player/Create_0.gml"
@@ -172,6 +178,10 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
                    and item["line"] == 2 for item in references)
     details = project.preview_resource_renames(names)
     assert details["resources"] == 2
+    order_edit = next(edit for edit in details["edits"] if edit["before"] == order_file.name)
+    assert order_edit["after"] == order_file.name
+    assert "objects/obj_bout_fighter/obj_bout_fighter.yy" in order_edit["diff"]
+    assert read_yy(order_file) == original_order
     assert {move["before"] for move in details["moves"]} == {
         "objects/obj_player", "sprites/spr_item_1"}
     assert any(edit["before"] == "room.yy" and edit["after"] == "room.yy"
@@ -185,6 +195,10 @@ def test_rename_resources_updates_links_code_and_sprite_sequence(tmp_path):
     result = project.rename_resources(names, expected_revision=details["revision"])
     assert result["resources"] == 2
     assert result["edits"] == details["edits"]
+    assert read_yy(order_file)["ResourceOrderSettings"] == [
+        {"name": "obj_bout_fighter", "path": "objects/obj_bout_fighter/obj_bout_fighter.yy", "order": 12},
+        original_order["ResourceOrderSettings"][1],
+    ]
     assert not (tmp_path / "objects/obj_player").exists()
     assert not (tmp_path / "sprites/spr_item_1").exists()
     code = (tmp_path / "objects/obj_bout_fighter/Create_0.gml").read_text()

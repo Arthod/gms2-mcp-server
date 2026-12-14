@@ -235,7 +235,7 @@ def write_tile_region(
     project_file: str, room_name: str, layer_name: str,
     x: int, y: int, values: list[list[int]], expected_revision: str,
 ) -> dict[str, Any]:
-    """Write a previewed tile rectangle if the room and requested edit still match."""
+    """Write a previewed tile rectangle if the room, tileset and requested edit still match."""
     return GameMakerProject(project_file).write_tile_region(
         room_name, layer_name, x, y, values, expected_revision
     )

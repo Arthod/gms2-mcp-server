@@ -77,6 +77,21 @@ def test_tile_preview_rejects_changed_tileset_metadata(tmp_path):
     assert project.write_tile_region("rm_fixture", "Ground", 0, 0, [[1]], refreshed["revision"])["changed"] == 1
 
 
+def test_validator_detects_existing_out_of_range_tile_indices(tmp_path):
+    project = tile_project(tmp_path)
+    values = [[(1 << 30) | 3]]
+    preview = project.preview_tile_region("rm_fixture", "Ground", 0, 0, values)
+    project.write_tile_region("rm_fixture", "Ground", 0, 0, values, preview["revision"])
+    assert project.validate_project()["issues"] == []
+    path = project.root / "tilesets/ts_tiles/ts_tiles.yy"
+    tileset = read_yy(path)
+    tileset["tile_count"] = 2
+    path.write_text(json.dumps(tileset), encoding="utf-8")
+    issues = project.validate_project()["issues"]
+    assert [item["code"] for item in issues] == ["invalid_tile_data"]
+    assert "outside the tile set" in issues[0]["message"]
+
+
 def test_tile_edits_reject_a_stale_tileset_path(tmp_path):
     project = tile_project(tmp_path)
     preview = project.preview_tile_region("rm_fixture", "Ground", 0, 0, [[1]])

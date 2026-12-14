@@ -49,10 +49,14 @@ def test_preview_and_guarded_replace(project: GameMakerProject, tmp_path: Path) 
     source = tmp_path / "config.json"
     source.write_text('{"speed": 2}\n', encoding="utf-8")
     project.add_included_file("config.json", str(source))
+    project.add_included_file("other.json", str(source))
     source.write_text('{"speed": 3}\n', encoding="utf-8")
     preview = project.preview_included_file_replacement("config.json", str(source))
     assert '-{"speed": 2}' in preview["diff"]
     assert '+{"speed": 3}' in preview["diff"]
+    with pytest.raises(ValueError, match="changed since"):
+        project.replace_included_file("other.json", str(source), preview["revision"])
+    assert json.loads(project.read_included_text("other.json")) == {"speed": 2}
     replaced = project.replace_included_file("config.json", str(source), preview["revision"])
     assert replaced["sha256"] == preview["after_sha256"]
     assert project.read_included_text("config.json") == source.read_bytes().decode()

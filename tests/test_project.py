@@ -56,6 +56,22 @@ def test_sound_create_inspect_replace_and_validate(tmp_path):
     assert project.validate_project()["issues"] == []
 
 
+def test_sound_rejects_truncated_wav_on_import_replacement_and_validation(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    sound = tmp_path / "source.wav"
+    make_wav(sound)
+    project.create_sound("snd_step", str(sound))
+    sound.write_bytes(sound.read_bytes()[:64])
+    with pytest.raises(ValueError, match="Truncated WAV"):
+        project.create_sound("snd_bad", str(sound))
+    with pytest.raises(ValueError, match="Truncated WAV"):
+        project.replace_sound_file("snd_step", str(sound))
+    assert not (tmp_path / "sounds/snd_bad").exists()
+    assert project.validate_project()["issues"] == []
+    (tmp_path / "sounds/snd_step/snd_step.wav").write_bytes(sound.read_bytes())
+    assert [issue["code"] for issue in project.validate_project()["issues"]] == ["invalid_sound_source"]
+
+
 def test_sound_rejects_invalid_sources_and_settings_without_changes(tmp_path):
     project = GameMakerProject(make_project(tmp_path))
     bad = tmp_path / "bad.wav"
@@ -897,6 +913,30 @@ def test_rejects_invalid_edits_without_changing_project(tmp_path):
     with pytest.raises(ValueError, match="Resource names"):
         project.create_object("../bad")
     assert project_file.read_bytes() == original
+
+
+def test_missing_event_source_can_be_repaired_or_removed(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object_event("obj_player", "Draw")
+    path = tmp_path / "objects/obj_player/Draw_0.gml"
+    path.unlink()
+    assert [item["code"] for item in project.validate_project()["issues"]] == ["missing_event_source"]
+    project.set_object_event_code("obj_player", "Draw", "draw_self();\n")
+    assert project.read_gml("objects/obj_player/Draw_0.gml") == "draw_self();\n"
+    path.unlink()
+    project.remove_object_event("obj_player", "Draw")
+    assert project.list_object_events("obj_player") == []
+    assert project.validate_project()["issues"] == []
+
+
+def test_duplicate_object_events_are_reported(tmp_path):
+    project = GameMakerProject(make_project(tmp_path))
+    project.create_object_event("obj_player", "Draw")
+    path = tmp_path / "objects/obj_player/obj_player.yy"
+    metadata = read_yy(path)
+    metadata["eventList"].append(metadata["eventList"][0])
+    path.write_text(json.dumps(metadata), encoding="utf-8")
+    assert [item["code"] for item in project.validate_project()["issues"]] == ["duplicate_object_event"]
 
 
 def test_draw_gui_event_can_be_added_and_removed(tmp_path):
@@ -1847,6 +1887,9 @@ def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
     sprite = project.get_resource("spr_small")["metadata"]
     frame = sprite["frames"][0]["name"]
     layer = sprite["layers"][0]["name"]
+    metadata_file = tmp_path / "sprites/spr_small/spr_small.yy"
+    metadata_file.write_text(metadata_file.read_text().replace('"seqWidth": 8.0', '"seqWidth": 80e-1'),
+                             encoding="utf-8")
 
     result = project.resize_sprite("spr_small", 4, 4)
     updated = project.get_resource("spr_small")["metadata"]
@@ -1854,6 +1897,7 @@ def test_resize_sprite_preserves_frames_layers_and_alpha(tmp_path):
     assert updated["frames"][0]["name"] == frame
     assert updated["layers"][0]["name"] == layer
     assert (updated["width"], updated["height"]) == (4, 4)
+    assert updated["sequence"]["seqWidth"] == 4.0
     assert (updated["sequence"]["xorigin"], updated["sequence"]["yorigin"]) == (2, 2)
     frame_path = tmp_path / "sprites" / "spr_small" / f"{frame}.png"
     layer_path = tmp_path / "sprites" / "spr_small" / "layers" / frame / f"{layer}.png"

@@ -21,6 +21,8 @@ Planned first public alpha of the local GameMaker MCP server.
 - Bind GML and tile preview revisions to the requested edits as well as the original files.
 - Bind rename and deletion previews to their targets and reject tile edits with stale tileset paths.
 - Update Asset Browser ordering on renames and include tileset metadata in tile preview revisions.
+- Bind Included File previews to their targets, preserve numeric sprite dimensions during resize, and reject truncated WAV files.
+- Repair or remove events with missing source files, flag duplicate events and invalid room tile indices, and require a ZIP for successful Igor builds.
 - Import and edit sprites, fonts, sounds, tile maps, and Included Files with focused tools.
 - Preview resource renames and deletion, then apply them with revision checks.
 - Run a selected local Windows Igor runtime and return build diagnostics without launching the game.

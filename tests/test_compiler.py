@@ -1,6 +1,7 @@
 """Exercise Igor invocation and diagnostic reporting without an IDE dependency."""
 
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import pytest
 
@@ -33,6 +34,8 @@ def test_compile_uses_explicit_paths_and_reports_success(paths):
         assert working_dir.name.startswith("gms2-compile-")
         assert timeout_seconds == 300
         log_path.write_bytes(b"Compile complete\n")
+        with ZipFile(working_dir / "game.zip", "w") as package:
+            package.writestr("game.win", b"fixture")
         return 0, False
 
     with patch("gms2_mcp.compiler._run_igor", side_effect=fake_run):
@@ -41,6 +44,19 @@ def test_compile_uses_explicit_paths_and_reports_success(paths):
         "status": "success", "exit_code": 0, "diagnostics": [],
         "output": "Compile complete\n", "output_truncated": False,
     }
+
+
+def test_compile_rejects_success_without_package(paths):
+    project, igor, runtime, user = paths
+
+    def fake_run(args, working_dir, log_path, timeout_seconds):
+        log_path.write_bytes(b"Compile complete\n")
+        return 0, False
+
+    with patch("gms2_mcp.compiler._run_igor", side_effect=fake_run):
+        result = compile_project(str(project), str(igor), str(runtime), str(user))
+    assert result["status"] == "failed"
+    assert "ZIP package" in result["diagnostics"][0]["message"]
 
 
 def test_compile_parses_gamemaker_errors_even_with_zero_exit_code(paths):

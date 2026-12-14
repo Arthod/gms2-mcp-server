@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 MAX_TILE_CELLS = 262_144
 MAX_EDIT_CELLS = 4_096
 TILE_INDEX_MASK = (1 << 19) - 1
 MAX_TILE_VALUE = (1 << 31) - 1
+
+
+def check_tile_indices(cells: Iterable[int], count: object) -> None:
+    if type(count) is not int or count <= 0 or any(value & TILE_INDEX_MASK >= count for value in cells):
+        raise ValueError("Tile value uses an index outside the tile set")
 
 
 def tileset_metadata(

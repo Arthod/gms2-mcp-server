@@ -73,9 +73,9 @@ def source_bytes(source_path: str) -> bytes:
     return content
 
 
-def replacement_revision(project: bytes, old: bytes, new: bytes) -> str:
+def replacement_revision(path: str, project: bytes, old: bytes, new: bytes) -> str:
     digest = hashlib.sha256()
-    for content in (project, old, new):
+    for content in (path.encode("utf-8"), project, old, new):
         digest.update(len(content).to_bytes(8, "big"))
         digest.update(content)
     return digest.hexdigest()

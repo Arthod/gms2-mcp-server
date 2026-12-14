@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
+import struct
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from mutagen import MutagenError
 from mutagen.mp3 import MP3
@@ -47,13 +48,41 @@ def _sound_details(source: Path, audio: Any, size: int) -> dict[str, Any]:
     }
 
 
+def _check_wave_data(stream: BinaryIO, size: int) -> None:
+    header = stream.read(12)
+    if len(header) != 12 or header[:4] != b"RIFF" or header[8:] != b"WAVE":
+        raise ValueError("Invalid WAV container")
+    riff_end = 8 + struct.unpack_from("<I", header, 4)[0]
+    if riff_end > size:
+        raise ValueError("Truncated WAV container")
+    while stream.tell() + 8 <= riff_end:
+        kind, length = struct.unpack("<4sI", stream.read(8))
+        end = stream.tell() + length
+        if end > riff_end:
+            raise ValueError("Truncated WAV chunk")
+        if kind == b"data":
+            if length == 0:
+                raise ValueError("WAV audio data is empty")
+            return
+        stream.seek(end + (length % 2))
+    raise ValueError("WAV audio data is missing")
+
+
+def _decode_sound(source: Path, stream: BinaryIO, decoder: type, size: int) -> dict[str, Any]:
+    try:
+        if decoder is WAVE:
+            _check_wave_data(stream, size)
+            stream.seek(0)
+        return _sound_details(source, decoder(stream), size)
+    except (MutagenError, AttributeError, ValueError, OSError, struct.error) as exc:
+        raise ValueError(f"Cannot decode sound source: {source}: {exc}") from exc
+
+
 def sound_info(path: str) -> dict[str, Any]:
     """Inspect a source without loading the whole file into memory."""
     source, decoder, size = _sound_input(path)
-    try:
-        return _sound_details(source, decoder(source), size)
-    except (MutagenError, AttributeError, ValueError, OSError) as exc:
-        raise ValueError(f"Cannot decode sound source: {source}") from exc
+    with source.open("rb") as stream:
+        return _decode_sound(source, stream, decoder, size)
 
 
 def sound_source(path: str) -> tuple[Path, bytes, dict[str, Any]]:
@@ -62,11 +91,7 @@ def sound_source(path: str) -> tuple[Path, bytes, dict[str, Any]]:
     content = source.read_bytes()
     if len(content) != size or len(content) > MAX_SOUND_BYTES:
         raise ValueError(f"Sound source changed while reading: {source}")
-    try:
-        details = _sound_details(source, decoder(BytesIO(content)), size)
-    except (MutagenError, AttributeError, ValueError, OSError) as exc:
-        raise ValueError(f"Cannot decode sound source: {source}") from exc
-    return source, content, details
+    return source, content, _decode_sound(source, BytesIO(content), decoder, size)
 
 
 def sound_metadata(name: str, filename: str, duration: float) -> dict[str, Any]:

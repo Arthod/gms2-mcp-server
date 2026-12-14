@@ -80,7 +80,7 @@ from .sprites import (
 )
 from .tilemaps import (
     MAX_TILE_CELLS,
-    TILE_INDEX_MASK,
+    check_tile_indices,
     decode_tiles,
     encode_tiles,
     tile_rectangle,
@@ -358,6 +358,7 @@ class GameMakerProject:
                                    "path": relative, "field": "eventList",
                                    "message": "Object eventList must be an array"})
                     events = []
+                event_ids = set()
                 for index, event in enumerate(events):
                     if not isinstance(event, dict):
                         issues.append({"code": "invalid_metadata_shape", "resource": name,
@@ -371,6 +372,11 @@ class GameMakerProject:
                         continue
                     filename = event_description(event)["filename"]
                     if filename:
+                        if filename in event_ids:
+                            issues.append({"code": "duplicate_object_event", "resource": name,
+                                           "path": relative, "field": f"eventList[{index}]",
+                                           "message": f"More than one event uses {filename}"})
+                        event_ids.add(filename)
                         source = path.parent / filename
                         if not source.is_file():
                             issues.append({"code": "missing_event_source", "resource": name,
@@ -536,7 +542,7 @@ class GameMakerProject:
                         check_ref(name, path, f"eventList[{index}].collisionObjectId",
                                   event.get("collisionObjectId"), "GMObject")
             elif kind == "GMRoom":
-                self._validate_room_graph(name, path, metadata, check_ref, issue)
+                self._validate_room_graph(name, path, metadata, loaded, check_ref, issue)
             elif kind == "GMTileSet":
                 check_ref(name, path, "spriteId", metadata.get("spriteId"), "GMSprite")
 
@@ -556,6 +562,7 @@ class GameMakerProject:
 
     def _validate_room_graph(
         self, name: str, path: str, room: dict[str, Any],
+        loaded: dict[str, tuple[str, str, dict[str, Any]]],
         check_ref: Callable[[str, str, str, Any, str], None],
         issue: Callable[[str, str, str, str, str], None],
     ) -> None:
@@ -662,12 +669,21 @@ class GameMakerProject:
                             check_ref(name, path, asset_field + ".spriteId",
                                       asset.get("spriteId"), "GMSprite")
                 elif kind == "GMRTileLayer":
+                    reference = layer.get("tilesetId")
                     check_ref(name, path, field + ".tilesetId",
-                              layer.get("tilesetId"), "GMTileSet")
+                              reference, "GMTileSet")
                     try:
-                        decode_tiles(layer.get("tiles"))
+                        _, _, cells = decode_tiles(layer.get("tiles"))
                     except ValueError as exc:
                         issue("invalid_tile_data", name, path, field + ".tiles", str(exc))
+                    else:
+                        if isinstance(reference, dict) and isinstance(reference.get("name"), str):
+                            tileset = loaded.get(reference["name"])
+                            if tileset and tileset[:2] == (reference.get("path"), "GMTileSet"):
+                                try:
+                                    check_tile_indices(cells, tileset[2].get("tile_count"))
+                                except ValueError as exc:
+                                    issue("invalid_tile_data", name, path, field + ".tiles", str(exc))
                 walk(layer.get("layers", []), field + ".layers")
 
         walk(room.get("layers", []), "layers")
@@ -812,7 +828,8 @@ class GameMakerProject:
                 "before_sha256": hashlib.sha256(before).hexdigest(),
                 "after_sha256": hashlib.sha256(after).hexdigest(),
                 "diff": text_diff(before, after),
-                "revision": replacement_revision(project.original, before, after)}
+                "revision": replacement_revision(target.relative_to(self.root).as_posix(),
+                                                 project.original, before, after)}
 
     def replace_included_file(
         self, relative_path: str, source_path: str, expected_revision: str,
@@ -823,7 +840,8 @@ class GameMakerProject:
             raise ValueError("Included File exceeds the 32 MiB replacement limit")
         before = target.read_bytes()
         after = source_bytes(source_path)
-        revision = replacement_revision(project.original, before, after)
+        revision = replacement_revision(target.relative_to(self.root).as_posix(),
+                                        project.original, before, after)
         if revision != expected_revision:
             raise ValueError("Included File changed since replacement preview")
         _check_unchanged({self.file: project.original})
@@ -1803,7 +1821,7 @@ class GameMakerProject:
         elif mode == MASK_MODES["full_image"]:
             numbers.update(bbox_left=0, bbox_top=0, bbox_right=width - 1, bbox_bottom=height - 1)
         for key, value in numbers.items():
-            pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?'
+            pattern = rf'("{key}"\s*:\s*)-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?=\s*[,}}])'
             metadata, count = re.subn(pattern, lambda match, value=value: match[1] + str(value),
                                       metadata)
             if count != 1:
@@ -1985,7 +2003,7 @@ class GameMakerProject:
         matches = [event for event in metadata.get("eventList", [])
                    if event_identity(event) == (event_type, event_num, collision_object)]
         source = self._inside_project(obj["path"]).parent / filename
-        if len(matches) != 1 or not source.is_file():
+        if len(matches) != 1:
             raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
         _write_gml(source, code)
         return {"object": object_name, "event": event_name, "event_number": event_num,
@@ -2002,20 +2020,17 @@ class GameMakerProject:
         source = path.parent / filename
         matches = [event for event in metadata.get("eventList", [])
                    if event_identity(event) == (event_type, event_num, collision_object)]
-        if len(matches) != 1 or not source.is_file():
+        if len(matches) != 1:
             raise ValueError(f"Object event not found or ambiguous: {object_name} {event_name}")
-        original = metadata.original
-        source_original = source.read_bytes()
+        try:
+            source_original = source.read_bytes()
+        except FileNotFoundError:
+            source_original = None
         metadata["eventList"] = [event for event in metadata.get("eventList", [])
                                  if event_identity(event) != (event_type, event_num,
                                                               collision_object)]
-        _write_yy(path, metadata)
-        try:
-            _check_unchanged({source: source_original})
-            source.unlink()
-        except (OSError, ValueError):
-            _write_many({path: original}, {path: _yy_bytes(metadata)})
-            raise
+        _write_many({path: _yy_bytes(metadata), source: None},
+                    {path: metadata.original, source: source_original})
         return {"object": object_name, "event": event_name, "event_number": event_num,
                 "collision_object": collision_object}
 
@@ -2152,11 +2167,7 @@ class GameMakerProject:
         reference, tileset = self._typed_resource_data(tileset_name, "GMTileSet")
         if layer["tilesetId"].get("path") != reference["path"]:
             raise ValueError(f"Tile layer {layer_name} has a tileset path mismatch for {tileset_name}")
-        count = tileset.get("tile_count")
-        if type(count) is not int or count <= 0 or any(
-            value & TILE_INDEX_MASK >= count for row in values for value in row
-        ):
-            raise ValueError("Tile value uses an index outside the tile set")
+        check_tile_indices((value for row in values for value in row), tileset.get("tile_count"))
         changes = []
         for row_index, row in enumerate(values):
             for column_index, value in enumerate(row):

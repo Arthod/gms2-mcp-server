@@ -21,7 +21,7 @@ The installed 2024.13.1.242 Igor does not list `Windows Compile` among its comma
 ## Remaining checks
 
 1. **GameMaker build:** open and compile the edited 2024.13.1 fixture in a compatible IDE with Windows target permission. The earlier Igor run verified asset loading but stopped before compiling GML. Add fixture versions and record the verified compatibility range before claiming broader support.
-2. **Cross-platform CI:** the full workflow passed locally on Windows with Python 3.14 and clean dependency installs. The last pushed CI run failed on pinned Ruff findings that have since been fixed locally. Rerun the Windows and Linux matrix on Python 3.10 and 3.14 before release.
+2. **Cross-platform CI:** all four Windows and Ubuntu jobs passed on Python 3.10 and 3.14 for commit `f4b35fd`. The workflow runs on each push and pull request. [Verified CI run](https://github.com/Arthod/gms2-mcp-server/actions/runs/49195284184)
 3. **Validation against real builds:** compare structural issues and compiler diagnostics from successful and failing GameMaker projects. `validate_project` does not replace an IDE build.
 
 ## Candidate tool families

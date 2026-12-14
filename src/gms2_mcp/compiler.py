@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from zipfile import is_zipfile
 
 _SOURCE_ERROR = re.compile(
     r"^(?P<source>(?:Script|Object|Room): .+?) at line (?P<line>\d+)\s*:\s*(?P<message>.+)$"
@@ -120,14 +121,19 @@ def compile_project(
         cache.mkdir()
         temp.mkdir()
         log_path = scratch_path / "igor.log"
+        package = scratch_path / "game.zip"
         args = [
             str(igor), f"/{'uf' if user_folder else 'lf'}={credential}",
             f"/rp={runtime}", f"/project={project}", f"/cache={cache}",
             f"/temp={temp}", f"/of={scratch_path / 'game'}",
-            f"/tf={scratch_path / 'game.zip'}", "--", "Windows", "PackageZip",
+            f"/tf={package}", "--", "Windows", "PackageZip",
         ]
         exit_code, timed_out = _run_igor(args, scratch_path, log_path, timeout_seconds)
         diagnostics, output, output_truncated = _read_output(log_path)
+        if (not timed_out and exit_code == 0
+                and not any(item["severity"] == "error" for item in diagnostics)
+                and not is_zipfile(package)):
+            diagnostics.append({"severity": "error", "message": "Igor did not produce the expected ZIP package"})
 
     failed = any(item["severity"] == "error" for item in diagnostics)
     return {
